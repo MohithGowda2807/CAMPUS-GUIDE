@@ -1,0 +1,30 @@
+# =============================================================================
+# Render Blueprint — RVCE Campus Navigation, Hybrid RAG & Visitor Management
+# Deploy in 1 click at: https://dashboard.render.com/blueprints
+# =============================================================================
+services:
+  - type: web
+    name: rvce-campus-navigator
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: development
+      - key: MYSQL_HOST
+        value: 127.0.0.1
+      - key: MYSQL_PORT
+        value: "3306"
+      - key: MYSQL_USER
+        value: root
+      - key: MYSQL_PASSWORD
+        value: ""
+      - key: MYSQL_DATABASE
+        value: campusguide
+      - key: MONGODB_URI
+        value: mongodb://127.0.0.1:27017
+      - key: MONGODB_DATABASE
+        value: campusguide_nosql

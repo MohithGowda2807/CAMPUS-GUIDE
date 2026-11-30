@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+import json
+from pathlib import Path
 import time
 from typing import Any
 
@@ -14,6 +16,56 @@ from backend.app.services.campus_rag import answer_campus_query
 from backend.app.services.routing import compute_campus_route
 
 router = APIRouter(tags=["Public Campus Navigation & Directory"])
+
+_RESILIENT_OSM_CACHE: dict[str, Any] | None = None
+
+
+def _get_resilient_osm_payload() -> dict[str, Any] | None:
+    global _RESILIENT_OSM_CACHE
+    if _RESILIENT_OSM_CACHE is not None:
+        return _RESILIENT_OSM_CACHE
+    osm_path = Path(__file__).resolve().parents[3] / "database" / "seed_data" / "rvce_campus_osm_geometries.json"
+    if osm_path.exists():
+        try:
+            _RESILIENT_OSM_CACHE = json.loads(osm_path.read_text(encoding="utf-8"))
+        except Exception:
+            _RESILIENT_OSM_CACHE = None
+    return _RESILIENT_OSM_CACHE
+
+
+def _build_resilient_campus_geometries(conn: Connection, campus_id: int) -> list[dict[str, Any]]:
+    payload = _get_resilient_osm_payload()
+    if not payload:
+        return []
+    rows = conn.execute(text("SELECT building_id, building_code FROM buildings")).mappings().all()
+    code_to_id = {str(r["building_code"]): int(r["building_id"]) for r in rows}
+    geoms: list[dict[str, Any]] = []
+    campus_meta = payload.get("campus")
+    if campus_meta and campus_meta.get("boundary_geometry"):
+        geoms.append(
+            {
+                "entity_type": "CAMPUS_BOUNDARY",
+                "mysql_id": campus_id,
+                "code": campus_meta.get("campus_code", "RVCE-MAIN"),
+                "name": "R. V. College of Engineering — Campus Perimeter",
+                "verification_status": "VERIFIED",
+                "geometry": campus_meta["boundary_geometry"],
+            }
+        )
+    for b_item in payload.get("buildings", []):
+        code = b_item.get("building_code")
+        if code in code_to_id and b_item.get("footprint"):
+            geoms.append(
+                {
+                    "entity_type": "BUILDING_FOOTPRINT",
+                    "mysql_id": code_to_id[code],
+                    "code": code,
+                    "name": b_item.get("building_name", code),
+                    "verification_status": "VERIFIED",
+                    "geometry": b_item["footprint"],
+                }
+            )
+    return geoms
 
 
 def _serialize_row(row: Any) -> dict[str, Any]:
@@ -54,6 +106,9 @@ async def get_map_configuration(conn: Connection = Depends(get_db_connection)) -
                 doc["updated_at"] = doc["updated_at"].isoformat()
     except Exception:
         geometries = []
+
+    if not geometries:
+        geometries = _build_resilient_campus_geometries(conn, int(campus["campus_id"]) if campus else 1)
 
     campus_dict = _serialize_row(campus) if campus else {
         "campus_id": 1,
@@ -158,6 +213,12 @@ async def get_building_detail(
         footprint = fp_doc
     except Exception:
         footprint = None
+
+    if footprint is None:
+        for g in _build_resilient_campus_geometries(conn, 1):
+            if g.get("entity_type") == "BUILDING_FOOTPRINT" and int(g.get("mysql_id", 0)) == building_id:
+                footprint = g
+                break
 
     return {
         "building": _serialize_row(bldg),

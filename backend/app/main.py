@@ -6,9 +6,10 @@ from pathlib import Path
 from typing import Any
 import uuid
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from backend.app.api.admin import router as admin_router
@@ -151,6 +152,31 @@ def create_app() -> FastAPI:
 
     if settings.use_dev_oidc_sandbox:
         app.include_router(dev_oidc_router, prefix=settings.API_V1_PREFIX)
+
+    # Serve pre-built React 19 Web Portal (frontend/dist) when present (e.g. on Render / Docker / Production)
+    frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if (frontend_dist / "index.html").exists():
+        assets_dir = frontend_dist / "assets"
+        if assets_dir.exists():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        async def serve_spa_frontend(full_path: str):
+            if full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="API endpoint not found.")
+            if full_path:
+                candidate = (frontend_dist / full_path).resolve()
+                if str(candidate).startswith(str(frontend_dist.resolve())) and candidate.is_file():
+                    return FileResponse(str(candidate))
+            return FileResponse(str(frontend_dist / "index.html"))
+    else:
+        @app.get("/", include_in_schema=False)
+        async def root_status() -> dict[str, Any]:
+            return {
+                "service": settings.APP_NAME,
+                "status": "ok",
+                "health_endpoint": f"{settings.API_V1_PREFIX}/health",
+            }
 
     return app
 

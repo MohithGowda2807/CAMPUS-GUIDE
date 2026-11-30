@@ -571,25 +571,35 @@ def seed_mysql_and_mongo(
         f"and {len(osm_facilities)} campus facilities."
     )
 
-    # Seed MongoDB 9.0 Geospatial Polygons & Campus Routing Network
+    # Seed MongoDB 9.0 Geospatial Polygons & Campus Routing Network (fault-tolerant when running without Mongo daemon)
     routing_path = ROOT_DIR / "database" / "seed_data" / "rvce_campus_routing_network.json"
     routing_payload = (
         json.loads(routing_path.read_text(encoding="utf-8")) if routing_path.exists() else None
     )
-    mclient = MongoClient(mongo_uri, serverSelectionTimeoutMS=5000)
-    mdb = mclient[mongo_db_name]
-    ensure_collections_and_indexes(mdb)
-    seed_sample_nosql_documents(
-        mdb,
-        campus_id=campus_id,
-        building_map=building_map,
-        floor_plan_map={},
-        osm_campus_payload=osm_payload,
-        routing_payload=routing_payload,
-    )
+    mdb = None
+    mclient = None
+    try:
+        mclient = MongoClient(mongo_uri, serverSelectionTimeoutMS=2500)
+        mclient.admin.command("ping")
+        mdb = mclient[mongo_db_name]
+        ensure_collections_and_indexes(mdb)
+        seed_sample_nosql_documents(
+            mdb,
+            campus_id=campus_id,
+            building_map=building_map,
+            floor_plan_map={},
+            osm_campus_payload=osm_payload,
+            routing_payload=routing_payload,
+        )
+    except Exception as exc:
+        print(f"[MongoDB] Optional MongoDB not reachable ({type(exc).__name__}); using resilient GeoJSON & SVG engine.")
+        mdb = None
+
     seed_eee_building_floors_and_cabins(conn, mdb, building_map)
-    mclient.close()
-    print(f"[MongoDB] Initialized `{mongo_db_name}` with verified RVCE GeoJSON geometries, EEE 3-floor plans, & 479 routing pathway segments (2dsphere indexed).")
+    if mclient is not None:
+        mclient.close()
+    if mdb is not None:
+        print(f"[MongoDB] Initialized `{mongo_db_name}` with verified RVCE GeoJSON geometries, EEE 3-floor plans, & 479 routing pathway segments (2dsphere indexed).")
 
 
 def seed_eee_building_floors_and_cabins(
@@ -817,7 +827,11 @@ def seed_eee_building_floors_and_cabins(
             "route_network": {"is_verified": True, "nodes": [], "edges": []},
             "updated_at": datetime.now(timezone.utc),
         }
-        mdb.floor_plan_overlays.replace_one({"floor_plan_id": fpid}, doc, upsert=True)
+        if mdb is not None:
+            try:
+                mdb.floor_plan_overlays.replace_one({"floor_plan_id": fpid}, doc, upsert=True)
+            except Exception:
+                pass
 
 
 def main() -> None:
