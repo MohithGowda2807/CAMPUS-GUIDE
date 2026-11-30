@@ -18,11 +18,25 @@ if [ "$MYSQL_HOST" = "127.0.0.1" ] || [ "$MYSQL_HOST" = "localhost" ]; then
         mysqld --initialize-insecure --user=mysql --datadir=/var/lib/mysql
     fi
 
+    cat <<'EOSQL' > /tmp/mysql-init.sql
+ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY '';
+CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED WITH caching_sha2_password BY '';
+ALTER USER 'root'@'127.0.0.1' IDENTIFIED WITH caching_sha2_password BY '';
+CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED WITH caching_sha2_password BY '';
+ALTER USER 'root'@'%' IDENTIFIED WITH caching_sha2_password BY '';
+GRANT ALL PRIVILEGES ON *.* TO 'root'@'localhost' WITH GRANT OPTION;
+GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;
+GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION;
+FLUSH PRIVILEGES;
+EOSQL
+    chmod 644 /tmp/mysql-init.sql
+
     mysqld --user=mysql \
         --datadir=/var/lib/mysql \
         --socket=/var/run/mysqld/mysqld.sock \
         --bind-address=127.0.0.1 \
         --port=3306 \
+        --init-file=/tmp/mysql-init.sql \
         --innodb-buffer-pool-size=32M \
         --performance-schema=OFF \
         --max-connections=40 \
@@ -30,27 +44,14 @@ if [ "$MYSQL_HOST" = "127.0.0.1" ] || [ "$MYSQL_HOST" = "localhost" ]; then
         --log-bin-trust-function-creators=1 \
         --sql-mode="STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION" &
 
-    echo "[Render Boot] Waiting for MySQL 8.0 UNIX socket to accept connections..."
+    echo "[Render Boot] Waiting for MySQL 8.0 TCP port 3306 to accept connections..."
     for i in $(seq 1 30); do
-        if mysqladmin --socket=/var/run/mysqld/mysqld.sock -u root ping >/dev/null 2>&1; then
-            echo "[Render Boot] MySQL 8.0 is online."
+        if mysqladmin --protocol=tcp -h 127.0.0.1 -P 3306 -u root ping >/dev/null 2>&1; then
+            echo "[Render Boot] MySQL 8.0 is online and ready on 127.0.0.1:3306."
             break
         fi
         sleep 1
     done
-
-    echo "[Render Boot] Configuring MySQL 8.0 TCP permissions for 127.0.0.1 and localhost..."
-    mysql --socket=/var/run/mysqld/mysqld.sock -u root <<'EOSQL'
-CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '';
-ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY '';
-GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;
-CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED BY '';
-ALTER USER 'root'@'%' IDENTIFIED BY '';
-GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION;
-ALTER USER 'root'@'localhost' IDENTIFIED BY '';
-GRANT ALL PRIVILEGES ON *.* TO 'root'@'localhost' WITH GRANT OPTION;
-FLUSH PRIVILEGES;
-EOSQL
 fi
 
 echo "[Render Boot] Provisioning 3NF schema & seeding 28 RVCE buildings, 339 faculty, and EEE 3-floor indoor GIS..."
