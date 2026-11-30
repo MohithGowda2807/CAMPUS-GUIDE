@@ -10,10 +10,21 @@ import {
 import { campusApi, getStoredToken, setStoredToken } from '../services/api';
 import type { UserProfile } from '../types/campus';
 
+interface MfaPendingChallenge {
+  challenge_name: 'SOFTWARE_TOKEN_MFA' | 'MFA_SETUP';
+  session: string;
+  email: string;
+  secret_code?: string;
+  otpauth_uri?: string;
+}
+
 interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<UserProfile>;
+  mfaChallenge: MfaPendingChallenge | null;
+  login: (username: string, password: string) => Promise<UserProfile | null>;
+  verifyMfa: (code: string) => Promise<UserProfile>;
+  cancelMfa: () => void;
   logout: () => void;
   hasAnyRole: (...roles: string[]) => boolean;
 }
@@ -23,6 +34,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [mfaChallenge, setMfaChallenge] = useState<MfaPendingChallenge | null>(null);
 
   useEffect(() => {
     const token = getStoredToken();
@@ -42,13 +54,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (username: string, password: string) => {
     const res = await campusApi.login(username, password);
+    if (res.status === 'MFA_REQUIRED') {
+      setMfaChallenge({
+        challenge_name: res.challenge_name,
+        session: res.session,
+        email: res.email,
+        secret_code: res.secret_code,
+        otpauth_uri: res.otpauth_uri,
+      });
+      return null;
+    }
+    setMfaChallenge(null);
     setStoredToken(res.access_token);
     setUser(res.user);
     return res.user;
   }, []);
 
+  const verifyMfa = useCallback(
+    async (code: string) => {
+      if (!mfaChallenge) {
+        throw new Error('No active Authenticator challenge session.');
+      }
+      const res = await campusApi.verifyMfaChallenge(mfaChallenge.session, code);
+      setMfaChallenge(null);
+      setStoredToken(res.access_token);
+      setUser(res.user);
+      return res.user;
+    },
+    [mfaChallenge]
+  );
+
+  const cancelMfa = useCallback(() => {
+    setMfaChallenge(null);
+  }, []);
+
   const logout = useCallback(() => {
     void campusApi.logout();
+    setMfaChallenge(null);
     setStoredToken(null);
     setUser(null);
   }, []);
@@ -63,8 +105,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ user, loading, login, logout, hasAnyRole }),
-    [user, loading, login, logout, hasAnyRole]
+    () => ({ user, loading, mfaChallenge, login, verifyMfa, cancelMfa, logout, hasAnyRole }),
+    [user, loading, mfaChallenge, login, verifyMfa, cancelMfa, logout, hasAnyRole]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

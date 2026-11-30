@@ -221,8 +221,14 @@ export function CampusMapPage() {
           return;
         }
 
-        setTravelledMeters((prev) => Math.max(prev, Math.min(Math.round(activeRoute.total_distance_m), Math.round(bestS))));
-        setNavStatusMsg(`Live GPS tracking active (±${Math.round(accuracy || 8)} m)`);
+        const clampedTravelled = Math.min(Math.round(activeRoute.total_distance_m), Math.round(bestS));
+        setTravelledMeters((prev) => Math.max(prev, clampedTravelled));
+        const remM = Math.max(0, Math.round(activeRoute.total_distance_m - clampedTravelled));
+        if (remM <= 18) {
+          setNavStatusMsg(`Arrived at ${destinationPoint?.label || 'Destination'}!`);
+        } else {
+          setNavStatusMsg(`Live GPS tracking active (±${Math.round(accuracy || 8)} m)`);
+        }
 
         // Match nearest active step
         let bestStep = 0;

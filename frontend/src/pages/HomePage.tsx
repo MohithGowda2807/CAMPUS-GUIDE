@@ -48,6 +48,12 @@ const QUICK_ACCESS_CARDS = [
     to: '/buildings',
     icon: Building2,
   },
+  {
+    title: 'Campus Guide AI Assistant',
+    description: 'Ask natural language questions about RVCE buildings, labs, routes, and faculty cabins.',
+    to: '/guide',
+    icon: UserCheck,
+  },
 ];
 
 export function HomePage() {

@@ -54,8 +54,20 @@ EOSQL
     done
 fi
 
-echo "[Render Boot] Provisioning 3NF schema & seeding 28 RVCE buildings, 339 faculty, and EEE 3-floor indoor GIS..."
-/opt/venv/bin/python database/setup_databases.py --seed
+echo "[Render Boot] Checking if MySQL schema 'campusguide' is already initialized..."
+NEED_SEED=1
+if mysql --protocol=tcp -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u "$MYSQL_USER" ${MYSQL_PASSWORD:+-p"$MYSQL_PASSWORD"} -e "USE ${MYSQL_DATABASE}; SELECT COUNT(*) FROM buildings;" >/tmp/bcount.txt 2>/dev/null; then
+    BCOUNT=$(tail -n 1 /tmp/bcount.txt | tr -d '[:space:]')
+    if [ -n "$BCOUNT" ] && [ "$BCOUNT" -ge 20 ] 2>/dev/null; then
+        echo "[Render Boot] Existing database detected with ${BCOUNT} buildings — preserving all persistent user & faculty data (skipping destructive re-seed)."
+        NEED_SEED=0
+    fi
+fi
+
+if [ "$NEED_SEED" -eq 1 ]; then
+    echo "[Render Boot] Provisioning 3NF schema & seeding 28 RVCE buildings, 339 faculty, and EEE 3-floor indoor GIS..."
+    /opt/venv/bin/python database/setup_databases.py --seed
+fi
 
 echo "[Render Boot] Launching FastAPI + React 19 Unified Portal on port ${PORT}..."
 exec /opt/venv/bin/uvicorn backend.app.main:app \

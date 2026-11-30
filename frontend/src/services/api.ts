@@ -442,7 +442,49 @@ export const campusApi = {
     }
   },
 
-  login: async (email: string, password: string) => {
+  askAssistant: async (
+    query: string,
+    history?: Array<{ role: 'user' | 'assistant'; text: string }>
+  ): Promise<{
+    answer: string;
+    intent: string;
+    confidence: string;
+    latency_ms: number;
+    follow_up_suggestions: string[];
+    cards: Array<{
+      kind: 'BUILDING' | 'DEPARTMENT' | 'ROOM' | 'FACULTY' | 'FACILITY';
+      id: number;
+      title: string;
+      subtitle: string;
+      badge?: string;
+      building_id?: number | null;
+      floor_id?: number | null;
+      room_id?: number | null;
+      latitude?: number | null;
+      longitude?: number | null;
+      availability?: string | null;
+    }>;
+  }> => {
+    return request('/assistant/ask', {
+      method: 'POST',
+      body: JSON.stringify({ query, history }),
+    });
+  },
+
+  login: async (
+    email: string,
+    password: string
+  ): Promise<
+    | { status: 'SUCCESS'; access_token: string; token_type: 'bearer'; user: UserProfile }
+    | {
+        status: 'MFA_REQUIRED';
+        challenge_name: 'SOFTWARE_TOKEN_MFA' | 'MFA_SETUP';
+        session: string;
+        email: string;
+        secret_code?: string;
+        otpauth_uri?: string;
+      }
+  > => {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail.endsWith('@rvce.edu.in')) {
       throw new Error('Only official @rvce.edu.in institutional email addresses are eligible.');
@@ -479,19 +521,51 @@ export const campusApi = {
         body: JSON.stringify({ email: normalizedEmail, password }),
       });
       const body = await res.json().catch(() => ({}));
-      if (res.ok && body?.challenge_name) {
-        throw new Error(
-          'Authenticator verification is mandatory for every staff sign-in. Please sign in using the RVCE Campus Navigator mobile app.'
-        );
+      if (res.ok && (body?.challenge_name === 'MFA_SETUP' || body?.challenge_name === 'SOFTWARE_TOKEN_MFA')) {
+        return {
+          status: 'MFA_REQUIRED',
+          challenge_name: body.challenge_name,
+          session: body.session,
+          email: body.email || normalizedEmail,
+          secret_code: body.secret_code,
+          otpauth_uri: body.otpauth_uri,
+        };
       }
       if (!res.ok || !body?.tokens?.access_token) {
-        throw new Error('Invalid institutional email or password.');
+        throw new Error(body?.detail || 'Invalid institutional email or password.');
       }
       accessToken = body.tokens.access_token;
     }
 
     setStoredToken(accessToken);
     try {
+      const user = await request<UserProfile>('/auth/me');
+      return { status: 'SUCCESS', access_token: accessToken, token_type: 'bearer', user };
+    } catch (err) {
+      setStoredToken(null);
+      throw err;
+    }
+  },
+
+  verifyMfaChallenge: async (session: string, code: string) => {
+    const cfg = await request<{
+      provider_mode: 'AWS_COGNITO' | 'DEV_OIDC_SANDBOX';
+      cognito_idp_endpoint: string;
+    }>('/auth/config');
+
+    const res = await fetch(`${cfg.cognito_idp_endpoint}/respond-mfa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session, code: code.trim() }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body?.tokens?.access_token) {
+      throw new Error(body?.detail || 'Invalid 6-digit Authenticator verification code.');
+    }
+    const accessToken = body.tokens.access_token as string;
+    setStoredToken(accessToken);
+    try {
+      await request('/auth/mfa-sync', { method: 'POST' }).catch(() => null);
       const user = await request<UserProfile>('/auth/me');
       return { access_token: accessToken, token_type: 'bearer', user };
     } catch (err) {

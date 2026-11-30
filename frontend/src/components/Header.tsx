@@ -27,6 +27,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Home', end: true },
   { to: '/map', label: 'Campus Map', end: false },
   { to: '/buildings', label: 'Indoor Navigation', end: false },
+  { to: '/guide', label: 'Campus Guide AI', end: false },
   { to: '/directory', label: 'Directory', end: false },
   { to: '/facilities', label: 'Facilities', end: false },
 ];

@@ -5,7 +5,7 @@ import {
   Home,
   Layers,
   Server,
-  ShieldCheck,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import {
@@ -29,8 +29,8 @@ export function MobileBottomNav({ onOpenSettings }: MobileBottomNavProps) {
     { to: '/', label: 'Home', icon: Home, end: true },
     { to: '/map', label: 'Map', icon: Compass, end: false },
     { to: '/buildings', label: 'Indoors', icon: Layers, end: false },
+    { to: '/guide', label: 'AI Guide', icon: Sparkles, end: false },
     { to: '/directory', label: 'Faculty', icon: Users, end: false },
-    { to: '/facilities', label: 'Facilities', icon: ShieldCheck, end: false },
   ];
 
   return (

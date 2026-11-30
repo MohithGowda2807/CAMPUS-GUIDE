@@ -62,8 +62,8 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link to="/visitor-registration" className="hover:text-[#27447E] transition-colors">
-                  Visitor Pass Registration
+                <Link to="/guide" className="hover:text-[#27447E] transition-colors">
+                  Campus Guide AI Assistant
                 </Link>
               </li>
             </ul>

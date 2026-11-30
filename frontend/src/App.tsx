@@ -4,13 +4,13 @@ import { AuthProvider } from './context/AuthContext';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ServerSettingsModal } from './components/ServerSettingsModal';
 import { BuildingIndoorPage } from './pages/BuildingIndoorPage';
+import { CampusGuidePage } from './pages/CampusGuidePage';
 import { CampusMapPage } from './pages/CampusMapPage';
 import { DirectoryPage } from './pages/DirectoryPage';
 import { FacilitiesPage } from './pages/FacilitiesPage';
 import { HomePage } from './pages/HomePage';
 import { StaffLoginPage } from './pages/StaffLoginPage';
 import { StaffPortalPage } from './pages/StaffPortalPage';
-import { VisitorRegistrationPage } from './pages/VisitorRegistrationPage';
 
 export default function App() {
   const [serverModalOpen, setServerModalOpen] = useState(false);
@@ -23,9 +23,9 @@ export default function App() {
           <Route path="/map" element={<CampusMapPage />} />
           <Route path="/buildings" element={<BuildingIndoorPage />} />
           <Route path="/buildings/:buildingId" element={<BuildingIndoorPage />} />
+          <Route path="/guide" element={<CampusGuidePage />} />
           <Route path="/directory" element={<DirectoryPage />} />
           <Route path="/facilities" element={<FacilitiesPage />} />
-          <Route path="/visitor-registration" element={<VisitorRegistrationPage />} />
           <Route path="/login" element={<StaffLoginPage />} />
           <Route path="/portal" element={<StaffPortalPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

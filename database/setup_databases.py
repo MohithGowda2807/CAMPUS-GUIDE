@@ -837,6 +837,7 @@ def seed_eee_building_floors_and_cabins(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Provision MySQL 8.0 and MongoDB 9.0 databases for RVCE Campus Navigator.")
     parser.add_argument("--seed", action="store_true", help="Seed institutional campus & faculty records after applying schema.")
+    parser.add_argument("--force-reset", action="store_true", help="Force drop and recreate MySQL schema even if data already exists.")
     parser.add_argument("--schema-only", action="store_true", help="Apply MySQL DDL/Views/Triggers/Procedures and MongoDB validators without seed data.")
     parser.add_argument("--mongo-only", action="store_true", help="Initialize MongoDB collections and validators only.")
     args = parser.parse_args()
@@ -853,6 +854,28 @@ def main() -> None:
         mclient.close()
         print(f"[MongoDB] `{mongo_db}` collections and indexes verified.")
         return
+
+    if not args.force_reset:
+        try:
+            probe_conn = pymysql.connect(
+                host=cfg.get("MYSQL_HOST", "127.0.0.1"),
+                port=int(cfg.get("MYSQL_PORT", "3306")),
+                user=cfg.get("MYSQL_USER", "root"),
+                password=cfg.get("MYSQL_PASSWORD", ""),
+                database=cfg.get("MYSQL_DATABASE", "campusguide"),
+                charset="utf8mb4",
+                cursorclass=pymysql.cursors.DictCursor,
+            )
+            with probe_conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) AS cnt FROM buildings")
+                row = cur.fetchone()
+                if row and int(row["cnt"]) >= 20:
+                    print(f"[MySQL] Existing database found ({row['cnt']} buildings). Preserving all persistent records (use --force-reset to wipe).")
+                    probe_conn.close()
+                    return
+            probe_conn.close()
+        except Exception:
+            pass
 
     conn = apply_mysql_schema(cfg)
     try:

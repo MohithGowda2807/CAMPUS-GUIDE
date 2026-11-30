@@ -61,7 +61,7 @@ export function StaffPortalPage() {
   );
   const canSystemAdmin = hasAnyRole('ADMIN', 'SYSTEM_ADMIN');
 
-  const [activeTab, setActiveTab] = useState<PortalTab>('visits');
+  const [activeTab, setActiveTab] = useState<PortalTab>('availability');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Visitor Logs State
@@ -255,21 +255,6 @@ export function StaffPortalPage() {
 
         {/* Module Navigation Tabs */}
         <div className="flex flex-wrap gap-2 border-b border-[#E2E8F0] pb-3">
-          {canManageVisits && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('visits')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-semibold cursor-pointer ${
-                activeTab === 'visits'
-                  ? 'bg-[#27447E] text-white'
-                  : 'bg-white text-[#202938] border border-[#E2E8F0] hover:bg-[#EDF2FA]'
-              }`}
-            >
-              <ClipboardCheck className="w-4 h-4" />
-              Visitor Records &amp; Check-In
-            </button>
-          )}
-
           {canUpdateAvailability && (
             <button
               type="button"
