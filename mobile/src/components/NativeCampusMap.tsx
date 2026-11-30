@@ -16,6 +16,7 @@ import type {
   FacilityItem,
   GeoGeometry,
   NavigationPoint,
+  RouteLeg,
   TravelMode,
 } from '../types/campus';
 import { Colors } from '../theme/colors';
@@ -63,6 +64,12 @@ interface NativeCampusMapProps {
   travelMode?: TravelMode;
   userCoords?: { lat: number; lng: number } | null;
   focusedCoord?: { lat: number; lng: number } | null;
+  travelledCoordinates?: Array<[number, number]>;
+  remainingLegs?: RouteLeg[];
+  isNavigating?: boolean;
+  followUser?: boolean;
+  headingOriented?: boolean;
+  userHeadingDeg?: number | null;
   hasBottomOverlay?: boolean;
   onSelectBuilding?: (building: Building) => void;
   onSelectFacility?: (facility: FacilityItem) => void;
@@ -70,6 +77,8 @@ interface NativeCampusMapProps {
   onLocateUser?: () => void;
   onToggleTravelMode?: () => void;
   onResetCampus?: () => void;
+  onUserPanMap?: () => void;
+  onRecenterFollow?: () => void;
 }
 
 export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
@@ -86,6 +95,12 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
   travelMode = 'WALKING',
   userCoords = null,
   focusedCoord = null,
+  travelledCoordinates = [],
+  remainingLegs = [],
+  isNavigating = false,
+  followUser = false,
+  headingOriented = false,
+  userHeadingDeg = null,
   hasBottomOverlay = false,
   onSelectBuilding,
   onSelectFacility,
@@ -93,6 +108,8 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
   onLocateUser,
   onToggleTravelMode,
   onResetCampus,
+  onUserPanMap,
+  onRecenterFollow,
 }) => {
   const mapRef = useRef<MapRef | null>(null);
   const cameraRef = useRef<CameraRef | null>(null);
@@ -186,6 +203,18 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
     });
   }, [focusedCoord]);
 
+  // 5. Follow-User camera tracking during real-time GPS navigation
+  useEffect(() => {
+    if (!isNavigating || !followUser || !userCoords) return;
+    zoomTrackRef.current = 18.4;
+    cameraRef.current?.easeTo({
+      center: [userCoords.lng, userCoords.lat],
+      zoom: 18.4,
+      bearing: headingOriented && typeof userHeadingDeg === 'number' ? userHeadingDeg : 0,
+      duration: 500,
+    });
+  }, [isNavigating, followUser, userCoords, headingOriented, userHeadingDeg]);
+
   // Separate Campus Boundary and Building Footprints
   const { boundaryGeoJson, buildingsGeoJson } = useMemo(() => {
     const boundaryFeatures: any[] = [];
@@ -230,11 +259,16 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
     };
   }, [geometries, selectedBuildingId, originPoint, destinationPoint]);
 
-  // Active Route Multi-Segment GeoJSON + Endpoint A/B GeoJSON (so A/B never block marker touches!)
-  const { routeGeoJson, endpointsGeoJson } = useMemo(() => {
+  // Active Route Multi-Segment GeoJSON (splits into travelled trail vs remaining legs during active navigation)
+  const { routeGeoJson, travelledGeoJson, endpointsGeoJson } = useMemo(() => {
     const lineFeatures: any[] = [];
-    if (activeRoute && activeRoute.legs) {
-      activeRoute.legs.forEach((leg, idx) => {
+    const activeLegsToRender =
+      isNavigating && remainingLegs && remainingLegs.length > 0
+        ? remainingLegs
+        : activeRoute?.legs || [];
+
+    if (activeRoute && activeLegsToRender.length > 0) {
+      activeLegsToRender.forEach((leg, idx) => {
         if (!leg.coordinates || leg.coordinates.length < 2) return;
         const coords = leg.coordinates.map(([lat, lng]) => [lng, lat]);
 
@@ -254,6 +288,23 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
         });
       });
     }
+
+    const travelledFeature =
+      isNavigating && travelledCoordinates && travelledCoordinates.length >= 2
+        ? ({
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {},
+                geometry: {
+                  type: 'LineString',
+                  coordinates: travelledCoordinates.map(([lat, lng]) => [lng, lat]),
+                },
+              },
+            ],
+          } as GeoJSON.FeatureCollection)
+        : null;
 
     const ptFeatures: any[] = [];
     const fromPt = activeRoute?.from ?? originPoint;
@@ -279,12 +330,21 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
         lineFeatures.length > 0
           ? ({ type: 'FeatureCollection', features: lineFeatures } as GeoJSON.FeatureCollection)
           : null,
+      travelledGeoJson: travelledFeature,
       endpointsGeoJson:
         ptFeatures.length > 0
           ? ({ type: 'FeatureCollection', features: ptFeatures } as GeoJSON.FeatureCollection)
           : null,
     };
-  }, [activeRoute, originPoint, destinationPoint, directionsOpen]);
+  }, [
+    activeRoute,
+    originPoint,
+    destinationPoint,
+    directionsOpen,
+    isNavigating,
+    remainingLegs,
+    travelledCoordinates,
+  ]);
 
   const handleBuildingSelect = (b: Building) => {
     if (!pickingTarget && !directionsOpen) {
@@ -337,7 +397,14 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
   };
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onTouchMove={() => {
+        if (isNavigating && followUser) {
+          onUserPanMap?.();
+        }
+      }}
+    >
       <Map
         ref={mapRef}
         style={styles.map}
@@ -462,7 +529,26 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
           />
         </GeoJSONSource>
 
-        {/* 3. Navigation Route Polyline Overlay (Double-Line Vehicle Road + Red Walking Path) */}
+        {/* 3a. Completed / Travelled Route Trail Behind User */}
+        {travelledGeoJson && (
+          <GeoJSONSource id="campus-route-travelled-source" data={travelledGeoJson}>
+            <Layer
+              id="route-travelled-line"
+              type="line"
+              layout={{
+                'line-cap': 'round',
+                'line-join': 'round',
+              }}
+              paint={{
+                'line-color': '#94A3B8',
+                'line-width': 5.5,
+                'line-opacity': 0.72,
+              }}
+            />
+          </GeoJSONSource>
+        )}
+
+        {/* 3b. Remaining Planned Navigation Route Polyline Overlay */}
         {routeGeoJson && (
           <GeoJSONSource id="campus-route-source" data={routeGeoJson}>
             <Layer
@@ -761,6 +847,17 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
             accessibilityLabel="Use my live GPS location"
           >
             <Ionicons name="locate" size={20} color={Colors.primary} />
+          </TouchableOpacity>
+        )}
+
+        {isNavigating && !followUser && onRecenterFollow && (
+          <TouchableOpacity
+            style={[styles.fabBtn, { backgroundColor: '#0F766E', borderColor: '#0F766E' }]}
+            onPress={onRecenterFollow}
+            activeOpacity={0.85}
+            accessibilityLabel="Recenter map and follow my GPS position"
+          >
+            <Ionicons name="navigate" size={20} color="#FFFFFF" />
           </TouchableOpacity>
         )}
 

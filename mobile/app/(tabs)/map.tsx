@@ -26,6 +26,20 @@ import {
 } from '../../src/components/NativeCampusMap';
 import { IndoorFloorModal } from '../../src/components/IndoorFloorModal';
 import { SearchBar } from '../../src/components/SearchBar';
+import {
+  beginReroutingState,
+  createNavigationTracker,
+  loadRoutePreview,
+  markLocationUnavailable,
+  pauseActiveNavigation,
+  rebaseNavigationAfterReroute,
+  resumeActiveNavigation,
+  startActiveNavigation,
+  stopAndResetNavigation,
+  updateNavigationWithGpsFix,
+  type GpsFix,
+  type NavigationSnapshot,
+} from '../../src/services/liveNavigationEngine';
 import { Colors } from '../../src/theme/colors';
 import { Radius, Spacing } from '../../src/theme/spacing';
 import type {
@@ -155,190 +169,235 @@ export default function MapScreen() {
   const [focusedCoord, setFocusedCoord] = useState<{ lat: number; lng: number } | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Google Maps-Style Active Turn-by-Turn Live Navigation & Dynamic Movement State
-  const [liveNavActive, setLiveNavActive] = useState(false);
-  const [liveMoving, setLiveMoving] = useState(false);
-  const [liveSpeedMult, setLiveSpeedMult] = useState<1 | 3>(1);
-  const [livePointIdx, setLivePointIdx] = useState(0);
-  const [currentStepIdx, setCurrentStepIdx] = useState(0);
+  // Real-Time GPS Navigation Session Tracker & State Machine (Zero simulation — 100% real device location)
+  const navTrackerRef = useRef(createNavigationTracker());
+  const [navSnapshot, setNavSnapshot] = useState<NavigationSnapshot>(
+    () => navTrackerRef.current.lastSnapshot
+  );
+  const [followUser, setFollowUser] = useState(true);
+  const [headingOriented, setHeadingOriented] = useState(false);
+  const [walkingSpeedMps, setWalkingSpeedMps] = useState<number>(1.25);
+  const locationSubRef = useRef<Location.LocationSubscription | null>(null);
+  const isReroutingRef = useRef(false);
 
-  // Build dense interpolated waypoints (~3.5m apart) along activeRoute so location moves smoothly
-  const denseRouteTrack = useMemo(() => {
-    if (!activeRoute || !activeRoute.legs || activeRoute.legs.length === 0) return [];
-    const rawCoords: Array<[number, number]> = [];
-    for (const leg of activeRoute.legs) {
-      for (const pt of leg.coordinates) {
-        if (
-          rawCoords.length === 0 ||
-          Math.abs(rawCoords[rawCoords.length - 1][0] - pt[0]) > 1e-6 ||
-          Math.abs(rawCoords[rawCoords.length - 1][1] - pt[1]) > 1e-6
-        ) {
-          rawCoords.push([pt[0], pt[1]]);
-        }
-      }
+  const isActivelyNavigating =
+    navSnapshot.state === 'NAVIGATING' ||
+    navSnapshot.state === 'PAUSED' ||
+    navSnapshot.state === 'OFF_ROUTE' ||
+    navSnapshot.state === 'REROUTING' ||
+    navSnapshot.state === 'ARRIVED' ||
+    navSnapshot.state === 'LOCATION_UNAVAILABLE';
+
+  const stopGpsSubscription = useCallback(() => {
+    if (locationSubRef.current) {
+      locationSubRef.current.remove();
+      locationSubRef.current = null;
     }
-    if (rawCoords.length === 0) return [];
-
-    const toMeters = (lat1: number, lng1: number, lat2: number, lng2: number) => {
-      const R = 6371000;
-      const dLat = ((lat2 - lat1) * Math.PI) / 180;
-      const dLng = ((lng2 - lng1) * Math.PI) / 180;
-      const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos((lat1 * Math.PI) / 180) *
-          Math.cos((lat2 * Math.PI) / 180) *
-          Math.sin(dLng / 2) *
-          Math.sin(dLng / 2);
-      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    };
-
-    const points: Array<{ lat: number; lng: number; cumDistM: number; stepIndex: number }> = [];
-    let cumDist = 0;
-    const steps = activeRoute.steps || [];
-
-    const findClosestStepIdx = (lat: number, lng: number, fallbackIdx: number) => {
-      if (steps.length === 0) return 0;
-      let bestIdx = fallbackIdx;
-      let bestD = Infinity;
-      for (let s = fallbackIdx; s < steps.length; s++) {
-        const d = toMeters(lat, lng, steps[s].lat, steps[s].lng);
-        if (d < bestD) {
-          bestD = d;
-          bestIdx = s;
-        }
-      }
-      return bestD < 28 ? bestIdx : fallbackIdx;
-    };
-
-    let runningStep = 0;
-    points.push({ lat: rawCoords[0][0], lng: rawCoords[0][1], cumDistM: 0, stepIndex: 0 });
-
-    for (let i = 1; i < rawCoords.length; i++) {
-      const [lat1, lng1] = rawCoords[i - 1];
-      const [lat2, lng2] = rawCoords[i];
-      const segLen = toMeters(lat1, lng1, lat2, lng2);
-      const subSegments = Math.max(1, Math.ceil(segLen / 3.5));
-      for (let k = 1; k <= subSegments; k++) {
-        const frac = k / subSegments;
-        const lat = lat1 + (lat2 - lat1) * frac;
-        const lng = lng1 + (lng2 - lng1) * frac;
-        cumDist += segLen / subSegments;
-        runningStep = findClosestStepIdx(lat, lng, runningStep);
-        points.push({ lat, lng, cumDistM: cumDist, stepIndex: runningStep });
-      }
-    }
-    return points;
-  }, [activeRoute]);
-
-  const startLiveNavigation = useCallback(() => {
-    if (!activeRoute || denseRouteTrack.length === 0) return;
-    setLiveNavActive(true);
-    setLiveMoving(true);
-    setLivePointIdx(0);
-    setCurrentStepIdx(0);
-    setShowSteps(true);
-    setRouteSheetCollapsed(false);
-    const first = denseRouteTrack[0];
-    setUserCoords({ lat: first.lat, lng: first.lng });
-    setFocusedCoord({ lat: first.lat, lng: first.lng });
-  }, [activeRoute, denseRouteTrack]);
-
-  const stopLiveNavigation = useCallback(() => {
-    setLiveNavActive(false);
-    setLiveMoving(false);
-    setLivePointIdx(0);
-    setCurrentStepIdx(0);
   }, []);
 
-  // Reset live navigation when route changes
+  // Cleanup GPS subscription on unmount
   useEffect(() => {
-    stopLiveNavigation();
-  }, [activeRoute, stopLiveNavigation]);
-
-  // Dynamic Location Movement Timer (Simulates walking at ~1.5 m/s or vehicle at ~7 m/s along the route)
-  useEffect(() => {
-    if (!liveNavActive || !liveMoving || denseRouteTrack.length === 0) return;
-    const stepStride = (travelMode === 'VEHICLE' ? 2 : 1) * liveSpeedMult;
-    const timer = setInterval(() => {
-      setLivePointIdx((prev) => {
-        const next = Math.min(denseRouteTrack.length - 1, prev + stepStride);
-        const pt = denseRouteTrack[next];
-        if (pt) {
-          setUserCoords({ lat: pt.lat, lng: pt.lng });
-          setFocusedCoord({ lat: pt.lat, lng: pt.lng });
-          setCurrentStepIdx(pt.stepIndex);
-        }
-        if (next >= denseRouteTrack.length - 1) {
-          setLiveMoving(false);
-        }
-        return next;
-      });
-    }, 420);
-    return () => clearInterval(timer);
-  }, [liveNavActive, liveMoving, denseRouteTrack, travelMode, liveSpeedMult]);
-
-  // Also subscribe to real device GPS movement when liveNavActive is true
-  useEffect(() => {
-    if (!liveNavActive || denseRouteTrack.length === 0) return;
-    let sub: Location.LocationSubscription | null = null;
-    (async () => {
-      try {
-        const { status } = await Location.getForegroundPermissionsAsync();
-        if (status !== 'granted') return;
-        sub = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.BestForNavigation,
-            timeInterval: 1500,
-            distanceInterval: 2,
-          },
-          (loc) => {
-            const { latitude, longitude } = loc.coords;
-            // Only snap if user is physically inside RVCE campus bounds
-            if (Math.abs(latitude - 12.92355) < 0.015 && Math.abs(longitude - 77.49985) < 0.015) {
-              let bestI = 0;
-              let bestDist = Infinity;
-              for (let i = 0; i < denseRouteTrack.length; i++) {
-                const d =
-                  Math.hypot(denseRouteTrack[i].lat - latitude, denseRouteTrack[i].lng - longitude) *
-                  111320;
-                if (d < bestDist) {
-                  bestDist = d;
-                  bestI = i;
-                }
-              }
-              if (bestDist < 60) {
-                setLivePointIdx(bestI);
-                setCurrentStepIdx(denseRouteTrack[bestI].stepIndex);
-                setUserCoords({ lat: latitude, lng: longitude });
-              }
-            }
-          }
-        );
-      } catch {
-        // Ignore if GPS unavailable
-      }
-    })();
     return () => {
-      if (sub) sub.remove();
+      stopGpsSubscription();
     };
-  }, [liveNavActive, denseRouteTrack]);
+  }, [stopGpsSubscription]);
 
-  const liveProgressRatio = useMemo(() => {
-    if (!liveNavActive || denseRouteTrack.length <= 1) return 0;
-    return Math.min(1, livePointIdx / (denseRouteTrack.length - 1));
-  }, [liveNavActive, livePointIdx, denseRouteTrack.length]);
+  // Sync route preview into navigation state machine whenever activeRoute updates (outside active reroute)
+  useEffect(() => {
+    if (!activeRoute) {
+      stopGpsSubscription();
+      setNavSnapshot({ ...stopAndResetNavigation(navTrackerRef.current) });
+      return;
+    }
+    if (!isReroutingRef.current && navTrackerRef.current.state === 'IDLE') {
+      setNavSnapshot({ ...loadRoutePreview(navTrackerRef.current, activeRoute) });
+    } else if (!isReroutingRef.current && navTrackerRef.current.state === 'ROUTE_PREVIEW') {
+      setNavSnapshot({ ...loadRoutePreview(navTrackerRef.current, activeRoute) });
+    }
+  }, [activeRoute, stopGpsSubscription]);
 
-  const liveRemainingMeters = useMemo(() => {
-    if (!activeRoute) return 0;
-    if (!liveNavActive) return activeRoute.total_distance_m;
-    return Math.max(0, Math.round(activeRoute.total_distance_m * (1 - liveProgressRatio)));
-  }, [activeRoute, liveNavActive, liveProgressRatio]);
+  // Process a real device GPS LocationObject against the map-matching & route-progress engine
+  const handleIncomingDeviceLocation = useCallback(
+    async (loc: Location.LocationObject) => {
+      const fix: GpsFix = {
+        latitude: loc.coords.latitude,
+        longitude: loc.coords.longitude,
+        accuracy: loc.coords.accuracy ?? null,
+        timestamp: loc.timestamp || Date.now(),
+        speed: loc.coords.speed ?? null,
+        heading: loc.coords.heading ?? null,
+      };
 
-  const liveRemainingSeconds = useMemo(() => {
-    if (!activeRoute) return 0;
-    if (!liveNavActive) return activeRoute.total_duration_seconds;
-    return Math.max(0, Math.round(activeRoute.total_duration_seconds * (1 - liveProgressRatio)));
-  }, [activeRoute, liveNavActive, liveProgressRatio]);
+      const snap = updateNavigationWithGpsFix(navTrackerRef.current, fix, Date.now());
+      setNavSnapshot({ ...snap });
+
+      // Update displayed user marker (snapped to route when on-route, raw smoothed GPS when off-route)
+      const displayCoord =
+        snap.state === 'NAVIGATING' && snap.snappedRouteCoord && snap.deviationFromRouteM <= 24
+          ? snap.snappedRouteCoord
+          : snap.rawUserCoord || { lat: fix.latitude, lng: fix.longitude };
+      setUserCoords(displayCoord);
+
+      // Stop GPS watcher when arrival is confirmed
+      if (snap.state === 'ARRIVED') {
+        stopGpsSubscription();
+        return;
+      }
+
+      // Automatic Off-Route Recalculation using existing 512-edge pathway graph
+      if (snap.shouldTriggerReroute && destinationPoint && !isReroutingRef.current) {
+        isReroutingRef.current = true;
+        setNavSnapshot({ ...beginReroutingState(navTrackerRef.current, Date.now()) });
+        try {
+          const newOrigin: NavigationPoint = {
+            label: 'Current GPS Position',
+            lat: Number(fix.latitude.toFixed(6)),
+            lng: Number(fix.longitude.toFixed(6)),
+            source: 'GPS',
+          };
+          setOriginPoint(newOrigin);
+          const rerouted = await fetchRoute(
+            newOrigin.lat,
+            newOrigin.lng,
+            destinationPoint.lat,
+            destinationPoint.lng,
+            travelMode,
+            newOrigin.label,
+            destinationPoint.label
+          );
+          if (rerouted) {
+            const rebased = rebaseNavigationAfterReroute(
+              navTrackerRef.current,
+              rerouted,
+              fix,
+              Date.now()
+            );
+            setNavSnapshot({ ...rebased });
+          } else {
+            // Keep safe state if pathway recalculation fails
+            navTrackerRef.current.state = 'OFF_ROUTE';
+            setNavSnapshot({ ...navTrackerRef.current.lastSnapshot });
+          }
+        } catch {
+          navTrackerRef.current.state = 'OFF_ROUTE';
+          setNavSnapshot({ ...navTrackerRef.current.lastSnapshot });
+        } finally {
+          isReroutingRef.current = false;
+        }
+      }
+    },
+    [destinationPoint, fetchRoute, stopGpsSubscription, travelMode]
+  );
+
+  // Start Real-Time GPS Navigation
+  const handleStartRealNavigation = useCallback(async () => {
+    if (!activeRoute) return;
+    navTrackerRef.current.config.walkingSpeedMps = walkingSpeedMps;
+
+    try {
+      const servicesEnabled = await Location.hasServicesEnabledAsync();
+      if (!servicesEnabled) {
+        setNavSnapshot({
+          ...markLocationUnavailable(
+            navTrackerRef.current,
+            'Device Location Services (GPS) are disabled. Please turn on Location in Android settings to track your live route progress.'
+          ),
+        });
+        Alert.alert(
+          'Location Services Disabled',
+          'Please enable GPS / Location Services on your Android device to track your real-time walking or driving progress along the campus route.'
+        );
+        return;
+      }
+
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        setNavSnapshot({
+          ...markLocationUnavailable(
+            navTrackerRef.current,
+            'Location permission was denied. Grant foreground location access to enable real-time route progress tracking.'
+          ),
+        });
+        Alert.alert(
+          'Location Permission Required',
+          'RVCE Campus Navigator needs foreground location permission to match your real-time position along the campus pathway, calculate distance travelled and remaining, and update your ETA.'
+        );
+        return;
+      }
+
+      setFollowUser(true);
+      setShowSteps(true);
+      setRouteSheetCollapsed(false);
+
+      // Start active navigation state
+      setNavSnapshot({ ...startActiveNavigation(navTrackerRef.current, null, Date.now()) });
+
+      // Obtain immediate current GPS reading
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.BestForNavigation,
+      })
+        .then((initialLoc) => {
+          handleIncomingDeviceLocation(initialLoc);
+        })
+        .catch(() => {
+          // Will be picked up by watchPositionAsync
+        });
+
+      // Subscribe to continuous foreground GPS updates
+      stopGpsSubscription();
+      locationSubRef.current = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.BestForNavigation,
+          timeInterval: 1500,
+          distanceInterval: 1.5,
+        },
+        (loc) => {
+          handleIncomingDeviceLocation(loc);
+        }
+      );
+    } catch {
+      setNavSnapshot({
+        ...markLocationUnavailable(
+          navTrackerRef.current,
+          'Unable to initialize device GPS provider. Check location permissions and try again.'
+        ),
+      });
+    }
+  }, [activeRoute, handleIncomingDeviceLocation, stopGpsSubscription, walkingSpeedMps]);
+
+  const handlePauseOrResumeNavigation = useCallback(() => {
+    if (navSnapshot.state === 'PAUSED') {
+      setNavSnapshot({ ...resumeActiveNavigation(navTrackerRef.current, Date.now()) });
+    } else if (navSnapshot.state === 'NAVIGATING' || navSnapshot.state === 'OFF_ROUTE') {
+      setNavSnapshot({ ...pauseActiveNavigation(navTrackerRef.current, Date.now()) });
+    } else if (navSnapshot.state === 'LOCATION_UNAVAILABLE') {
+      handleStartRealNavigation();
+    }
+  }, [navSnapshot.state, handleStartRealNavigation]);
+
+  const handleEndRealNavigation = useCallback(() => {
+    stopGpsSubscription();
+    if (activeRoute) {
+      setNavSnapshot({ ...loadRoutePreview(navTrackerRef.current, activeRoute, Date.now()) });
+    } else {
+      setNavSnapshot({ ...stopAndResetNavigation(navTrackerRef.current, Date.now()) });
+    }
+    setFollowUser(false);
+  }, [activeRoute, stopGpsSubscription]);
+
+  const handleCycleWalkingSpeed = useCallback(() => {
+    const nextSpeed = walkingSpeedMps === 1.25 ? 1.45 : walkingSpeedMps === 1.45 ? 1.05 : 1.25;
+    setWalkingSpeedMps(nextSpeed);
+    navTrackerRef.current.config.walkingSpeedMps = nextSpeed;
+    if (navTrackerRef.current.lastAcceptedFix) {
+      const updated = updateNavigationWithGpsFix(
+        navTrackerRef.current,
+        navTrackerRef.current.lastAcceptedFix,
+        Date.now()
+      );
+      setNavSnapshot({ ...updated });
+    }
+  }, [walkingSpeedMps]);
 
   // Default Main Gate Origin
   const defaultGateOrigin = useMemo<NavigationPoint>(() => {
@@ -639,9 +698,9 @@ export default function MapScreen() {
     }
   };
 
-  // Open Directions Planner with a target Destination (defaults From to existing origin or Main Gate)
+  // Open Directions Planner with a target Destination (obtains live GPS origin if on campus, else defaults to Main Gate)
   const openDirectionsToDestination = useCallback(
-    (dest: NavigationPoint) => {
+    async (dest: NavigationPoint) => {
       Keyboard.dismiss();
       setIsSearching(false);
       setPickingTarget(null);
@@ -650,6 +709,34 @@ export default function MapScreen() {
       setOriginPoint((prev) => prev ?? defaultGateOrigin);
       setDestinationPoint(dest);
       setDirectionsOpen(true);
+
+      try {
+        const servicesOn = await Location.hasServicesEnabledAsync();
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (servicesOn && perm.status === 'granted') {
+          const loc = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          const coords = {
+            lat: Number(loc.coords.latitude.toFixed(6)),
+            lng: Number(loc.coords.longitude.toFixed(6)),
+          };
+          setUserCoords(coords);
+          if (
+            Math.abs(coords.lat - 12.92355) < 0.02 &&
+            Math.abs(coords.lng - 77.49985) < 0.02
+          ) {
+            setOriginPoint({
+              label: 'My Live GPS Location',
+              lat: coords.lat,
+              lng: coords.lng,
+              source: 'GPS',
+            });
+          }
+        }
+      } catch {
+        // Keep existing origin / defaultGateOrigin
+      }
     },
     [defaultGateOrigin]
   );
@@ -846,11 +933,19 @@ export default function MapScreen() {
         travelMode={travelMode}
         userCoords={userCoords}
         focusedCoord={focusedCoord}
+        travelledCoordinates={navSnapshot.travelledCoordinates}
+        remainingLegs={navSnapshot.remainingLegs}
+        isNavigating={isActivelyNavigating}
+        followUser={followUser}
+        headingOriented={headingOriented}
+        userHeadingDeg={navSnapshot.headingDeg}
         hasBottomOverlay={Boolean((!directionsOpen && activeDestination) || (directionsOpen && (activeRoute || routeError || !destinationPoint)))}
         onSelectBuilding={handleMapSelectBuilding}
         onSelectFacility={handleMapSelectFacility}
         onMapCoordinatePress={handleMapCoordinatePress}
         onLocateUser={() => handleLocateUser(directionsOpen)}
+        onUserPanMap={() => setFollowUser(false)}
+        onRecenterFollow={() => setFollowUser(true)}
         onToggleTravelMode={() =>
           setTravelMode(travelMode === 'WALKING' ? 'VEHICLE' : 'WALKING')
         }
@@ -1216,68 +1311,93 @@ export default function MapScreen() {
               </View>
             )}
 
-            {/* GOOGLE MAPS LIVE TURN-BY-TURN TOP GREEN MANEUVER BANNER */}
-            {liveNavActive && activeRoute && activeRoute.steps && activeRoute.steps.length > 0 && (
+            {/* GOOGLE MAPS REAL-TIME GPS NAVIGATION HEADER BANNER */}
+            {isActivelyNavigating && activeRoute && (
               <View
                 style={{
                   marginTop: 8,
-                  backgroundColor: '#0F766E',
+                  backgroundColor:
+                    navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                      ? '#B45309'
+                      : navSnapshot.state === 'LOCATION_UNAVAILABLE'
+                      ? '#475569'
+                      : navSnapshot.state === 'ARRIVED'
+                      ? '#15803D'
+                      : '#0F766E',
                   borderRadius: 14,
                   padding: 12,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
+                  gap: 6,
                 }}
               >
-                <View
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 12,
-                    backgroundColor: 'rgba(255,255,255,0.18)',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons
-                    name={getManeuverIcon(
-                      activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)]
-                    )}
-                    size={22}
-                    color="#FFFFFF"
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: '#A7F3D0', fontSize: 10.5, fontWeight: '800' }}>
-                    {liveProgressRatio >= 0.99
-                      ? 'ARRIVED AT DESTINATION'
-                      : `STEP ${currentStepIdx + 1} OF ${activeRoute.steps.length} • ${
-                          travelMode === 'VEHICLE' ? 'VEHICLE NAV' : 'WALKING NAV'
-                        }`}
-                  </Text>
-                  <Text
-                    style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800', marginTop: 1 }}
-                    numberOfLines={2}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 12,
+                      backgroundColor: 'rgba(255,255,255,0.18)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
                   >
-                    {
-                      activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)]
-                        .instruction
-                    }
-                  </Text>
+                    <Ionicons
+                      name={
+                        navSnapshot.state === 'ARRIVED'
+                          ? 'checkmark-circle'
+                          : navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                          ? 'warning'
+                          : activeRoute.steps && activeRoute.steps[navSnapshot.currentStepIndex]
+                          ? getManeuverIcon(activeRoute.steps[navSnapshot.currentStepIndex])
+                          : 'navigate'
+                      }
+                      size={22}
+                      color="#FFFFFF"
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: '#A7F3D0', fontSize: 10.5, fontWeight: '800' }}>
+                      DESTINATION: {(destinationPoint?.label || navSnapshot.destinationName).toUpperCase()}
+                    </Text>
+                    <Text
+                      style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800', marginTop: 1 }}
+                      numberOfLines={2}
+                    >
+                      {navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                        ? "You're off route. Recalculating..."
+                        : `NEXT: ${navSnapshot.currentInstruction}`}
+                    </Text>
+                    <Text style={{ color: '#E2E8F0', fontSize: 11, fontWeight: '700', marginTop: 2 }}>
+                      {navSnapshot.state === 'ARRIVED'
+                        ? 'Destination reached'
+                        : `DISTANCE TO NEXT STEP: ${navSnapshot.distanceToNextStepM} m${
+                            navSnapshot.gpsAccuracyM !== null
+                              ? ` • GPS ±${navSnapshot.gpsAccuracyM} m`
+                              : ''
+                          }`}
+                    </Text>
+                  </View>
                 </View>
-                <TouchableOpacity
-                  onPress={() => setLiveMoving((m) => !m)}
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    paddingHorizontal: 10,
-                    paddingVertical: 7,
-                    borderRadius: 10,
-                  }}
-                >
-                  <Text style={{ color: '#0F766E', fontSize: 11.5, fontWeight: '800' }}>
-                    {liveMoving ? 'Pause' : liveProgressRatio >= 0.99 ? 'Done' : 'Resume'}
-                  </Text>
-                </TouchableOpacity>
+
+                {navSnapshot.nextInstruction && navSnapshot.state === 'NAVIGATING' && (
+                  <View
+                    style={{
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: 'rgba(255,255,255,0.25)',
+                      paddingTop: 5,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                    }}
+                  >
+                    <Ionicons name="return-down-forward" size={13} color="#A7F3D0" />
+                    <Text
+                      style={{ color: '#ECFDF5', fontSize: 11, fontWeight: '600', flex: 1 }}
+                      numberOfLines={1}
+                    >
+                      Then: {navSnapshot.nextInstruction}
+                    </Text>
+                  </View>
+                )}
               </View>
             )}
           </View>
@@ -1343,26 +1463,47 @@ export default function MapScreen() {
                 <View style={{ flex: 1 }}>
                   <View style={styles.timeDistRow}>
                     <Text style={styles.routeTime}>
-                      {formatDuration(liveRemainingSeconds)}
+                      {formatDuration(
+                        isActivelyNavigating
+                          ? navSnapshot.remainingTimeSeconds
+                          : activeRoute.total_duration_seconds
+                      )}
                     </Text>
                     <Text style={styles.routeDistBadge}>
-                      {formatDistance(liveRemainingMeters)}
+                      {formatDistance(
+                        isActivelyNavigating
+                          ? navSnapshot.remainingDistanceM
+                          : activeRoute.total_distance_m
+                      )}
                     </Text>
-                    {liveNavActive && (
-                      <View
+                    <View
+                      style={{
+                        backgroundColor:
+                          navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                            ? '#FEF3C7'
+                            : navSnapshot.state === 'LOCATION_UNAVAILABLE'
+                            ? '#FEE2E2'
+                            : '#DCFCE7',
+                        paddingHorizontal: 8,
+                        paddingVertical: 3,
+                        borderRadius: 99,
+                      }}
+                    >
+                      <Text
                         style={{
-                          backgroundColor: '#DCFCE7',
-                          paddingHorizontal: 8,
-                          paddingVertical: 3,
-                          borderRadius: 99,
+                          color:
+                            navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                              ? '#B45309'
+                              : navSnapshot.state === 'LOCATION_UNAVAILABLE'
+                              ? '#B91C1C'
+                              : '#15803D',
+                          fontSize: 10,
+                          fontWeight: '800',
                         }}
                       >
-                        <Text style={{ color: '#15803D', fontSize: 10.5, fontWeight: '800' }}>
-                          {Math.round(liveProgressRatio * 100)}% •{' '}
-                          {travelMode === 'VEHICLE' ? '22 km/h' : '5.2 km/h'}
-                        </Text>
-                      </View>
-                    )}
+                        {navSnapshot.state.replace(/_/g, ' ')} • ETA {navSnapshot.etaFormatted}
+                      </Text>
+                    </View>
                     {activeRoute.uses_steps && (
                       <View style={styles.stairsBadge}>
                         <Text style={styles.stairsBadgeText}>Includes Steps</Text>
@@ -1410,12 +1551,70 @@ export default function MapScreen() {
                 </View>
               </View>
 
-              {/* GOOGLE MAPS LIVE NAVIGATION CONTROLS & PROGRESS BAR */}
-              <View style={{ marginTop: 10, marginBottom: 4 }}>
-                {!liveNavActive ? (
+              {/* REAL-TIME GPS ROUTE PROGRESS METRICS & NAVIGATION CONTROLS */}
+              <View style={{ marginTop: 10, marginBottom: 4, gap: 8 }}>
+                {/* 4-Column Live Route Progress Metrics Strip (Total, Travelled, Remaining, ETA) */}
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    paddingVertical: 8,
+                    paddingHorizontal: 6,
+                  }}
+                >
+                  <View style={{ flex: 1, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#64748B' }}>
+                      ROUTE DIST
+                    </Text>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A', marginTop: 1 }}>
+                      {navSnapshot.totalRouteDistanceM || Math.round(activeRoute.total_distance_m)} m
+                    </Text>
+                  </View>
+                  <View style={{ width: 1, backgroundColor: '#E2E8F0' }} />
+                  <View style={{ flex: 1, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#0F766E' }}>
+                      TRAVELLED
+                    </Text>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F766E', marginTop: 1 }}>
+                      {navSnapshot.travelledDistanceM} m
+                    </Text>
+                  </View>
+                  <View style={{ width: 1, backgroundColor: '#E2E8F0' }} />
+                  <View style={{ flex: 1, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#1D4ED8' }}>
+                      REMAINING
+                    </Text>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#1D4ED8', marginTop: 1 }}>
+                      {isActivelyNavigating
+                        ? navSnapshot.remainingDistanceM
+                        : Math.round(activeRoute.total_distance_m)}{' '}
+                      m
+                    </Text>
+                  </View>
+                  <View style={{ width: 1, backgroundColor: '#E2E8F0' }} />
+                  <View style={{ flex: 1, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#64748B' }}>
+                      ETA ({Math.round(navSnapshot.progressPercent)}%)
+                    </Text>
+                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A', marginTop: 1 }}>
+                      {navSnapshot.etaFormatted}
+                    </Text>
+                  </View>
+                </View>
+
+                {navSnapshot.statusMessage && (
+                  <Text style={{ fontSize: 11.5, color: '#475569', fontWeight: '600' }}>
+                    {navSnapshot.statusMessage}
+                  </Text>
+                )}
+
+                {!isActivelyNavigating ? (
                   <TouchableOpacity
                     activeOpacity={0.88}
-                    onPress={startLiveNavigation}
+                    onPress={handleStartRealNavigation}
                     style={{
                       backgroundColor: '#0F766E',
                       borderRadius: 13,
@@ -1429,16 +1628,15 @@ export default function MapScreen() {
                   >
                     <Ionicons name="navigate-circle" size={20} color="#FFFFFF" />
                     <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
-                      Start Live Step-by-Step Navigation (
-                      {travelMode === 'VEHICLE' ? 'Vehicle' : 'Walk'})
+                      START NAVIGATION ({travelMode === 'VEHICLE' ? 'Vehicle GPS' : 'Walking GPS'})
                     </Text>
                   </TouchableOpacity>
                 ) : (
                   <View style={{ gap: 8 }}>
-                    {/* Progress Bar */}
+                    {/* Geodesic Route Progress Bar */}
                     <View
                       style={{
-                        height: 7,
+                        height: 8,
                         backgroundColor: '#E2E8F0',
                         borderRadius: 99,
                         overflow: 'hidden',
@@ -1446,52 +1644,82 @@ export default function MapScreen() {
                     >
                       <View
                         style={{
-                          width: `${Math.round(liveProgressRatio * 100)}%`,
+                          width: `${Math.min(100, Math.round(navSnapshot.progressPercent))}%`,
                           height: '100%',
                           backgroundColor: '#0F766E',
                         }}
                       />
                     </View>
 
-                    {/* Live Controls Strip */}
+                    {/* Live GPS Navigation Controls */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <TouchableOpacity
-                        onPress={() => setLiveMoving((m) => !m)}
-                        style={{
-                          flex: 1,
-                          backgroundColor: liveMoving ? '#FEF3C7' : '#DCFCE7',
-                          paddingVertical: 8,
-                          borderRadius: 10,
-                          alignItems: 'center',
-                        }}
-                      >
-                        <Text
+                      {navSnapshot.state !== 'ARRIVED' && (
+                        <TouchableOpacity
+                          onPress={handlePauseOrResumeNavigation}
                           style={{
-                            fontSize: 12,
-                            fontWeight: '800',
-                            color: liveMoving ? '#B45309' : '#15803D',
+                            flex: 1,
+                            backgroundColor:
+                              navSnapshot.state === 'PAUSED' ? '#DCFCE7' : '#FEF3C7',
+                            paddingVertical: 8,
+                            borderRadius: 10,
+                            alignItems: 'center',
                           }}
                         >
-                          {liveMoving ? '⏸ Pause Movement' : '▶ Move Along Route'}
-                        </Text>
-                      </TouchableOpacity>
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: '800',
+                              color: navSnapshot.state === 'PAUSED' ? '#15803D' : '#B45309',
+                            }}
+                          >
+                            {navSnapshot.state === 'PAUSED'
+                              ? 'Resume GPS'
+                              : navSnapshot.state === 'LOCATION_UNAVAILABLE'
+                              ? 'Retry GPS'
+                              : 'Pause'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
 
                       <TouchableOpacity
-                        onPress={() => setLiveSpeedMult((s) => (s === 1 ? 3 : 1))}
+                        onPress={() => {
+                          setFollowUser(true);
+                          setHeadingOriented((h) => !h);
+                        }}
                         style={{
-                          backgroundColor: '#EFF6FF',
-                          paddingHorizontal: 11,
+                          backgroundColor: followUser ? '#DBEAFE' : '#F1F5F9',
+                          paddingHorizontal: 10,
                           paddingVertical: 8,
                           borderRadius: 10,
                         }}
                       >
-                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#1D4ED8' }}>
-                          {liveSpeedMult}x Speed
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#1D4ED8' }}>
+                          {!followUser
+                            ? 'Recenter GPS'
+                            : headingOriented
+                            ? 'Heading Up'
+                            : 'North Up'}
                         </Text>
                       </TouchableOpacity>
 
+                      {travelMode === 'WALKING' && (
+                        <TouchableOpacity
+                          onPress={handleCycleWalkingSpeed}
+                          style={{
+                            backgroundColor: '#F1F5F9',
+                            paddingHorizontal: 9,
+                            paddingVertical: 8,
+                            borderRadius: 10,
+                          }}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#334155' }}>
+                            {walkingSpeedMps} m/s
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+
                       <TouchableOpacity
-                        onPress={stopLiveNavigation}
+                        onPress={handleEndRealNavigation}
                         style={{
                           backgroundColor: '#FEE2E2',
                           paddingHorizontal: 11,
@@ -1500,7 +1728,7 @@ export default function MapScreen() {
                         }}
                       >
                         <Text style={{ fontSize: 12, fontWeight: '800', color: '#B91C1C' }}>
-                          Exit
+                          End
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -1517,16 +1745,15 @@ export default function MapScreen() {
                   >
                     <Ionicons
                       name={getManeuverIcon(
-                        activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)]
+                        activeRoute.steps[
+                          Math.min(navSnapshot.currentStepIndex, activeRoute.steps.length - 1)
+                        ]
                       )}
                       size={17}
                       color={Colors.primary}
                     />
                     <Text style={styles.nextStepText} numberOfLines={1}>
-                      {
-                        activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)]
-                          .instruction
-                      }
+                      {navSnapshot.currentInstruction}
                     </Text>
                     <Text style={styles.stepsCountBtn}>
                       {showSteps ? 'Hide Steps' : `Turn-by-Turn (${activeRoute.steps.length})`}
@@ -1536,8 +1763,10 @@ export default function MapScreen() {
                   {showSteps && (
                     <ScrollView style={styles.stepsList} nestedScrollEnabled>
                       {activeRoute.steps.map((st, idx) => {
-                        const isCurrentStep = liveNavActive && idx === currentStepIdx;
-                        const isPassedStep = liveNavActive && idx < currentStepIdx;
+                        const isCurrentStep =
+                          isActivelyNavigating && idx === navSnapshot.currentStepIndex;
+                        const isPassedStep =
+                          isActivelyNavigating && idx < navSnapshot.currentStepIndex;
                         return (
                           <TouchableOpacity
                             key={`step-${idx}`}
@@ -1551,9 +1780,8 @@ export default function MapScreen() {
                               isPassedStep && { opacity: 0.5 },
                             ]}
                             onPress={() => {
-                              setCurrentStepIdx(idx);
+                              setFollowUser(false);
                               setFocusedCoord({ lat: st.lat, lng: st.lng });
-                              setUserCoords({ lat: st.lat, lng: st.lng });
                             }}
                           >
                             <View
@@ -1587,7 +1815,9 @@ export default function MapScreen() {
                               <Text style={styles.stepSub}>
                                 {st.path_type}
                                 {st.distance_m > 0 ? ` • ${Math.round(st.distance_m)} m` : ''}
-                                {isCurrentStep ? ' • CURRENT STEP' : ''}
+                                {isCurrentStep
+                                  ? ` • CURRENT (${navSnapshot.distanceToNextStepM}m to next)`
+                                  : ''}
                               </Text>
                             </View>
                           </TouchableOpacity>

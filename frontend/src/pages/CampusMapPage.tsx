@@ -110,128 +110,152 @@ export function CampusMapPage() {
     null
   );
 
-  // Google Maps-Style Live Turn-by-Turn Navigation & Dynamic Location Movement State
+  // Real-Time Browser Geolocation (navigator.geolocation.watchPosition) Navigation State
   const [liveNavActive, setLiveNavActive] = useState<boolean>(false);
-  const [liveMoving, setLiveMoving] = useState<boolean>(false);
-  const [liveSpeedMult, setLiveSpeedMult] = useState<1 | 3>(1);
-  const [livePointIdx, setLivePointIdx] = useState<number>(0);
+  const [livePaused, setLivePaused] = useState<boolean>(false);
   const [currentStepIdx, setCurrentStepIdx] = useState<number>(0);
   const [liveNavCoord, setLiveNavCoord] = useState<{ lat: number; lng: number } | null>(null);
-
-  const denseRouteTrack = useMemo(() => {
-    if (!activeRoute || !activeRoute.legs || activeRoute.legs.length === 0) return [];
-    const rawCoords: Array<[number, number]> = [];
-    for (const leg of activeRoute.legs) {
-      for (const pt of leg.coordinates) {
-        if (
-          rawCoords.length === 0 ||
-          Math.abs(rawCoords[rawCoords.length - 1][0] - pt[0]) > 1e-6 ||
-          Math.abs(rawCoords[rawCoords.length - 1][1] - pt[1]) > 1e-6
-        ) {
-          rawCoords.push([pt[0], pt[1]]);
-        }
-      }
-    }
-    if (rawCoords.length === 0) return [];
-
-    const toMeters = (lat1: number, lng1: number, lat2: number, lng2: number) => {
-      const R = 6371000;
-      const dLat = ((lat2 - lat1) * Math.PI) / 180;
-      const dLng = ((lng2 - lng1) * Math.PI) / 180;
-      const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos((lat1 * Math.PI) / 180) *
-          Math.cos((lat2 * Math.PI) / 180) *
-          Math.sin(dLng / 2) *
-          Math.sin(dLng / 2);
-      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    };
-
-    const points: Array<{ lat: number; lng: number; stepIndex: number }> = [];
-    const steps = activeRoute.steps || [];
-
-    const findClosestStepIdx = (lat: number, lng: number, fallbackIdx: number) => {
-      if (steps.length === 0) return 0;
-      let bestIdx = fallbackIdx;
-      let bestD = Infinity;
-      for (let s = fallbackIdx; s < steps.length; s++) {
-        const d = toMeters(lat, lng, steps[s].lat, steps[s].lng);
-        if (d < bestD) {
-          bestD = d;
-          bestIdx = s;
-        }
-      }
-      return bestD < 28 ? bestIdx : fallbackIdx;
-    };
-
-    let runningStep = 0;
-    points.push({ lat: rawCoords[0][0], lng: rawCoords[0][1], stepIndex: 0 });
-    for (let i = 1; i < rawCoords.length; i++) {
-      const [lat1, lng1] = rawCoords[i - 1];
-      const [lat2, lng2] = rawCoords[i];
-      const segLen = toMeters(lat1, lng1, lat2, lng2);
-      const subSegments = Math.max(1, Math.ceil(segLen / 3.5));
-      for (let k = 1; k <= subSegments; k++) {
-        const frac = k / subSegments;
-        const lat = lat1 + (lat2 - lat1) * frac;
-        const lng = lng1 + (lng2 - lng1) * frac;
-        runningStep = findClosestStepIdx(lat, lng, runningStep);
-        points.push({ lat, lng, stepIndex: runningStep });
-      }
-    }
-    return points;
-  }, [activeRoute]);
-
-  const startLiveNavigation = () => {
-    if (!activeRoute || denseRouteTrack.length === 0) return;
-    setLiveNavActive(true);
-    setLiveMoving(true);
-    setLivePointIdx(0);
-    setCurrentStepIdx(0);
-    setLiveNavCoord({ lat: denseRouteTrack[0].lat, lng: denseRouteTrack[0].lng });
-  };
+  const [travelledMeters, setTravelledMeters] = useState<number>(0);
+  const [distanceToNextStepM, setDistanceToNextStepM] = useState<number>(0);
+  const [navStatusMsg, setNavStatusMsg] = useState<string | null>(null);
+  const geoWatchIdRef = useMemo<{ id: number | null; lastLat: number | null; lastLng: number | null }>(
+    () => ({ id: null, lastLat: null, lastLng: null }),
+    []
+  );
 
   const stopLiveNavigation = useCallback(() => {
+    if (geoWatchIdRef.id !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(geoWatchIdRef.id);
+      geoWatchIdRef.id = null;
+    }
     setLiveNavActive(false);
-    setLiveMoving(false);
-    setLivePointIdx(0);
+    setLivePaused(false);
+    setTravelledMeters(0);
     setCurrentStepIdx(0);
+    setDistanceToNextStepM(0);
     setLiveNavCoord(null);
-  }, []);
+    setNavStatusMsg(null);
+  }, [geoWatchIdRef]);
 
   useEffect(() => {
     stopLiveNavigation();
   }, [activeRoute, stopLiveNavigation]);
 
   useEffect(() => {
-    if (!liveNavActive || !liveMoving || denseRouteTrack.length === 0) return;
-    const stride = (travelMode === 'VEHICLE' ? 2 : 1) * liveSpeedMult;
-    const timer = window.setInterval(() => {
-      setLivePointIdx((prev) => {
-        const next = Math.min(denseRouteTrack.length - 1, prev + stride);
-        const pt = denseRouteTrack[next];
-        if (pt) {
-          setLiveNavCoord({ lat: pt.lat, lng: pt.lng });
-          setCurrentStepIdx(pt.stepIndex);
+    return () => {
+      if (geoWatchIdRef.id !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(geoWatchIdRef.id);
+      }
+    };
+  }, [geoWatchIdRef]);
+
+  const startLiveNavigation = () => {
+    if (!activeRoute) return;
+    if (!navigator.geolocation) {
+      setNavStatusMsg('Real-time GPS geolocation is not supported by this browser.');
+      return;
+    }
+    setLiveNavActive(true);
+    setLivePaused(false);
+    setTravelledMeters(0);
+    setCurrentStepIdx(0);
+    setDistanceToNextStepM(activeRoute.steps[0]?.distance_m || 0);
+    setNavStatusMsg('Tracking real-time device GPS along route…');
+
+    const haversine = (lat1: number, lng1: number, lat2: number, lng2: number) => {
+      const R = 6371000;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLng = ((lng2 - lng1) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    const flatCoords: Array<[number, number]> = [];
+    for (const leg of activeRoute.legs) {
+      for (const pt of leg.coordinates) {
+        flatCoords.push([pt[0], pt[1]]);
+      }
+    }
+
+    if (geoWatchIdRef.id !== null) {
+      navigator.geolocation.clearWatch(geoWatchIdRef.id);
+    }
+
+    geoWatchIdRef.id = navigator.geolocation.watchPosition(
+      (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (accuracy && accuracy > 75) {
+          setNavStatusMsg(`Weak GPS accuracy (±${Math.round(accuracy)} m). Holding route progress steady.`);
+          return;
         }
-        if (next >= denseRouteTrack.length - 1) {
-          setLiveMoving(false);
+        setLiveNavCoord({ lat: latitude, lng: longitude });
+
+        // Snap to route geometry and compute monotonic along-route distance travelled
+        let bestS = 0;
+        let bestDist = Infinity;
+        let cum = 0;
+        for (let i = 0; i < flatCoords.length - 1; i++) {
+          const [aLat, aLng] = flatCoords[i];
+          const [bLat, bLng] = flatCoords[i + 1];
+          const segLen = haversine(aLat, aLng, bLat, bLng);
+          const dMid = haversine(latitude, longitude, 0.5 * (aLat + bLat), 0.5 * (aLng + bLng));
+          if (dMid < bestDist) {
+            bestDist = dMid;
+            bestS = cum + 0.5 * segLen;
+          }
+          cum += segLen;
         }
-        return next;
-      });
-    }, 420);
-    return () => window.clearInterval(timer);
-  }, [liveNavActive, liveMoving, denseRouteTrack, travelMode, liveSpeedMult]);
+
+        if (bestDist > Math.max(30, 1.2 * (accuracy || 10))) {
+          setNavStatusMsg(`Off route by ${Math.round(bestDist)} m. Recalculating from current GPS…`);
+          setOriginPoint({
+            label: 'Current GPS Position',
+            lat: Number(latitude.toFixed(6)),
+            lng: Number(longitude.toFixed(6)),
+            source: 'GPS',
+          });
+          return;
+        }
+
+        setTravelledMeters((prev) => Math.max(prev, Math.min(Math.round(activeRoute.total_distance_m), Math.round(bestS))));
+        setNavStatusMsg(`Live GPS tracking active (±${Math.round(accuracy || 8)} m)`);
+
+        // Match nearest active step
+        let bestStep = 0;
+        let minStepD = Infinity;
+        activeRoute.steps.forEach((st, idx) => {
+          const d = haversine(latitude, longitude, st.lat, st.lng);
+          if (d < minStepD) {
+            minStepD = d;
+            bestStep = idx;
+          }
+        });
+        setCurrentStepIdx(bestStep);
+        const nextSt = activeRoute.steps[Math.min(bestStep + 1, activeRoute.steps.length - 1)];
+        if (nextSt) {
+          setDistanceToNextStepM(Math.round(haversine(latitude, longitude, nextSt.lat, nextSt.lng)));
+        }
+      },
+      () => {
+        setNavStatusMsg('Location signal unavailable or permission denied.');
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+    );
+  };
 
   const liveProgressRatio =
-    liveNavActive && denseRouteTrack.length > 1
-      ? Math.min(1, livePointIdx / (denseRouteTrack.length - 1))
+    liveNavActive && activeRoute && activeRoute.total_distance_m > 0
+      ? Math.min(1, travelledMeters / activeRoute.total_distance_m)
       : 0;
   const liveRemainingMeters = activeRoute
-    ? Math.max(0, Math.round(activeRoute.total_distance_m * (1 - liveProgressRatio)))
+    ? Math.max(0, Math.round(activeRoute.total_distance_m - travelledMeters))
     : 0;
   const liveRemainingSeconds = activeRoute
-    ? Math.max(0, Math.round(activeRoute.total_duration_seconds * (1 - liveProgressRatio)))
+    ? Math.max(0, Math.round(liveRemainingMeters / (travelMode === 'VEHICLE' ? 4.45 : 1.25)))
     : 0;
 
   const [recentItems, setRecentItems] = useState<SearchResultItem[]>(() => {
@@ -949,13 +973,19 @@ export function CampusMapPage() {
                         {liveNavActive && activeRoute.steps.length > 0 && (
                           <div className="rounded-md bg-[#0F766E] text-white p-2.5 space-y-1">
                             <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">
-                              {liveProgressRatio >= 0.99
-                                ? 'Arrived at Destination'
-                                : `Live Step ${currentStepIdx + 1} of ${activeRoute.steps.length} • ${Math.round(liveProgressRatio * 100)}%`}
+                              DESTINATION: {destinationPoint?.label} • NEXT IN {distanceToNextStepM} m
                             </div>
                             <div className="text-xs font-bold leading-snug">
                               {activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)].instruction}
                             </div>
+                            <div className="grid grid-cols-3 gap-1 pt-1 text-[10px] text-emerald-100 border-t border-white/20">
+                              <div>TOTAL: {Math.round(activeRoute.total_distance_m)}m</div>
+                              <div>TRAVELLED: {travelledMeters}m</div>
+                              <div>REMAINING: {liveRemainingMeters}m</div>
+                            </div>
+                            {navStatusMsg && (
+                              <div className="text-[10px] text-emerald-200">{navStatusMsg}</div>
+                            )}
                           </div>
                         )}
 
@@ -966,7 +996,7 @@ export function CampusMapPage() {
                             className="w-full py-2 px-3 rounded-md bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                           >
                             <Navigation className="w-3.5 h-3.5" />
-                            Start Live Step-by-Step Navigation ({activeRoute.mode === 'VEHICLE' ? 'Vehicle' : 'Walk'})
+                            START NAVIGATION ({activeRoute.mode === 'VEHICLE' ? 'Vehicle GPS' : 'Walking GPS'})
                           </button>
                         ) : (
                           <div className="space-y-2">
@@ -979,24 +1009,17 @@ export function CampusMapPage() {
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => setLiveMoving((m) => !m)}
+                                onClick={() => setLivePaused((p) => !p)}
                                 className="flex-1 py-1.5 px-2.5 rounded bg-white border border-[#CBD5E1] text-xs font-bold text-[#0F766E] hover:bg-emerald-50 cursor-pointer"
                               >
-                                {liveMoving ? '⏸ Pause Movement' : '▶ Move Along Route'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setLiveSpeedMult((s) => (s === 1 ? 3 : 1))}
-                                className="py-1.5 px-2.5 rounded bg-white border border-[#CBD5E1] text-xs font-bold text-[#27447E] cursor-pointer"
-                              >
-                                {liveSpeedMult}x
+                                {livePaused ? 'Resume GPS' : 'Pause GPS'}
                               </button>
                               <button
                                 type="button"
                                 onClick={stopLiveNavigation}
                                 className="py-1.5 px-2.5 rounded bg-red-50 border border-red-200 text-xs font-bold text-red-700 cursor-pointer"
                               >
-                                Exit
+                                End Navigation
                               </button>
                             </div>
                           </div>
