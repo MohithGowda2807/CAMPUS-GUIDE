@@ -2,7 +2,6 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
 import { useTheme } from '../../src/context/ThemeContext';
 
 export default function TabLayout() {
@@ -18,7 +17,7 @@ export default function TabLayout() {
       style={[
         styles.iconWrap,
         focused && {
-          backgroundColor: isGlass ? 'rgba(39, 68, 126, 0.13)' : theme.colors.primarySoft,
+          backgroundColor: isGlass ? 'rgba(96, 165, 250, 0.18)' : theme.colors.primarySoft,
         },
       ]}
     >
@@ -30,34 +29,19 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        lazy: true,
         tabBarActiveTintColor: theme.colors.primary,
         tabBarInactiveTintColor: theme.colors.textMuted,
-        tabBarBackground: isGlass
-          ? () => (
-              <BlurView
-                intensity={70}
-                tint="dark"
-                style={[
-                  StyleSheet.absoluteFill,
-                  { backgroundColor: 'rgba(15, 23, 42, 0.88)' },
-                ]}
-              />
-            )
-          : undefined,
         tabBarStyle: {
-          backgroundColor: isGlass ? 'rgba(15, 23, 42, 0.92)' : theme.colors.surface,
+          backgroundColor: isGlass ? '#0F172A' : theme.colors.surface,
           borderTopColor: isGlass
-            ? 'rgba(96, 165, 250, 0.25)'
+            ? 'rgba(96, 165, 250, 0.22)'
             : theme.colors.borderSubtle,
           borderTopWidth: 1,
-          height: 64,
-          paddingBottom: 9,
+          height: 62,
+          paddingBottom: 8,
           paddingTop: 6,
-          elevation: isGlass ? 12 : 8,
-          shadowColor: '#0F172A',
-          shadowOffset: { width: 0, height: -4 },
-          shadowOpacity: isGlass ? 0.09 : 0.05,
-          shadowRadius: 12,
+          elevation: 8,
         },
         tabBarLabelStyle: {
           fontSize: 11,
@@ -93,7 +77,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="services"
         options={{
-          title: 'Services',
+          title: 'Indoors',
           tabBarIcon: ({ color, focused }) =>
             renderIcon(focused, color as string, 'grid', 'grid-outline'),
         }}

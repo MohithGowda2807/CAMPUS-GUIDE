@@ -11,7 +11,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
 import { useCampusData } from '../../src/context/CampusDataContext';
 import { useTheme } from '../../src/context/ThemeContext';
 import { FacultyCard } from '../../src/components/FacultyCard';
@@ -89,7 +88,6 @@ export default function DirectoryScreen() {
           },
         ]}
       >
-        {isGlass && <BlurView intensity={60} tint="light" style={StyleSheet.absoluteFill} />}
         <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
           Faculty Directory
         </Text>
@@ -183,12 +181,11 @@ export default function DirectoryScreen() {
             style={[
               styles.profileSheet,
               isGlass && {
-                backgroundColor: 'rgba(255, 255, 255, 0.88)',
+                backgroundColor: '#FFFFFF',
                 overflow: 'hidden',
               },
             ]}
           >
-            {isGlass && <BlurView intensity={65} tint="light" style={StyleSheet.absoluteFill} />}
             <View style={styles.sheetDragPill} />
 
             {activeProfile && (

@@ -1,14 +1,13 @@
 import React from 'react';
 import { View, StyleSheet, StyleProp, ViewStyle } from 'react-native';
-import { BlurView } from 'expo-blur';
 import { useTheme } from '../context/ThemeContext';
 
 interface AdaptiveSurfaceProps {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   /**
-   * 'card' = ordinary content container (always readable solid surface in both modes, with soft border/shadow)
-   * 'floating' = floating search bar, map controls, bottom sheet header, floating pills (translucent glass in Glass Experience)
+   * 'card' = ordinary content container (solid surface in both modes, with soft border/shadow)
+   * 'floating' = floating search bar, map controls, bottom sheet header, floating pills (translucent obsidian surface in Glass Experience — zero GPU frame drop)
    */
   variant?: 'card' | 'floating';
   intensity?: number;
@@ -18,7 +17,6 @@ export function AdaptiveSurface({
   children,
   style,
   variant = 'card',
-  intensity = 55,
 }: AdaptiveSurfaceProps) {
   const { isGlass, theme } = useTheme();
 
@@ -29,13 +27,12 @@ export function AdaptiveSurface({
           styles.floatingGlassOuter,
           {
             borderColor: theme.colors.surfaceFloatingBorder,
-            backgroundColor: theme.colors.surfaceFloating,
+            backgroundColor: 'rgba(15, 23, 42, 0.94)',
           },
           theme.shadows.floating,
           style,
         ]}
       >
-        <BlurView intensity={intensity} tint="dark" style={StyleSheet.absoluteFill} />
         {children}
       </View>
     );

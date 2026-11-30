@@ -16,7 +16,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import { BlurView } from 'expo-blur';
 import { useCampusData } from '../../src/context/CampusDataContext';
 import { useTheme } from '../../src/context/ThemeContext';
 import {
@@ -326,7 +325,7 @@ export default function MapScreen() {
       }
 
       setFollowUser(true);
-      setShowSteps(true);
+      setShowSteps(false);
       setRouteSheetCollapsed(false);
 
       // Start active navigation state
@@ -991,27 +990,13 @@ export default function MapScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Category Filter Chips + Browse List Trigger */}
+            {/* Category Filter Chips (Clean Google-Maps Single Pill Row) */}
             {!isSearching && (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.categoryScroll}
               >
-                <TouchableOpacity
-                  style={styles.browseAllChip}
-                  activeOpacity={0.85}
-                  onPress={() => {
-                    setPickerQuery('');
-                    setDirectionsOpen(true);
-                    setOriginPoint((prev) => prev ?? defaultGateOrigin);
-                    setPickerModalTarget('DESTINATION');
-                  }}
-                >
-                  <Ionicons name="trail-sign-outline" size={13} color="#FFFFFF" />
-                  <Text style={styles.browseAllChipText}>Route A → B</Text>
-                </TouchableOpacity>
-
                 {CATEGORY_CHIPS.map((chip) => {
                   const active = categoryFilter === chip.key;
                   return (
@@ -1020,8 +1005,8 @@ export default function MapScreen() {
                       style={[
                         styles.catChip,
                         isGlass && !active && {
-                          backgroundColor: 'rgba(255, 255, 255, 0.80)',
-                          borderColor: 'rgba(255, 255, 255, 0.65)',
+                          backgroundColor: 'rgba(15, 23, 42, 0.90)',
+                          borderColor: 'rgba(96, 165, 250, 0.30)',
                         },
                         active && styles.catChipActive,
                       ]}
@@ -1033,7 +1018,13 @@ export default function MapScreen() {
                         size={13}
                         color={active ? '#FFFFFF' : theme.colors.primary}
                       />
-                      <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
+                      <Text
+                        style={[
+                          styles.catChipText,
+                          isGlass && !active && { color: '#F1F5F9' },
+                          active && styles.catChipTextActive,
+                        ]}
+                      >
                         {chip.label}
                       </Text>
                     </TouchableOpacity>
@@ -1048,13 +1039,11 @@ export default function MapScreen() {
                 style={[
                   styles.suggestionsDropdown,
                   isGlass && {
-                    backgroundColor: 'rgba(255, 255, 255, 0.85)',
-                    borderColor: 'rgba(255, 255, 255, 0.65)',
-                    overflow: 'hidden',
+                    backgroundColor: '#FFFFFF',
+                    borderColor: '#CBD5E1',
                   },
                 ]}
               >
-                {isGlass && <BlurView intensity={65} tint="light" style={StyleSheet.absoluteFill} />}
                 {searchResults.length === 0 ? (
                   <View style={styles.emptySearchBox}>
                     <Ionicons name="search-outline" size={20} color={Colors.textMuted} />
@@ -1106,20 +1095,120 @@ export default function MapScreen() {
               </View>
             )}
           </>
+        ) : isActivelyNavigating && activeRoute ? (
+          /* ACTIVE NAVIGATION MODE: CLEAN GOOGLE-MAPS TURN-BY-TURN TOP HUD BANNER */
+          <View
+            style={{
+              marginHorizontal: 12,
+              marginTop: 4,
+              backgroundColor:
+                navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                  ? '#B45309'
+                  : navSnapshot.state === 'LOCATION_UNAVAILABLE'
+                  ? '#475569'
+                  : navSnapshot.state === 'ARRIVED'
+                  ? '#15803D'
+                  : '#0F766E',
+              borderRadius: 18,
+              padding: 14,
+              elevation: 8,
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.18,
+              shadowRadius: 8,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <View
+                style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: 14,
+                  backgroundColor: 'rgba(255,255,255,0.18)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Ionicons
+                  name={
+                    navSnapshot.state === 'ARRIVED'
+                      ? 'checkmark-circle'
+                      : navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                      ? 'warning'
+                      : activeRoute.steps && activeRoute.steps[navSnapshot.currentStepIndex]
+                      ? getManeuverIcon(activeRoute.steps[navSnapshot.currentStepIndex])
+                      : 'navigate'
+                  }
+                  size={26}
+                  color="#FFFFFF"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text
+                    style={{ color: '#A7F3D0', fontSize: 10.5, fontWeight: '800', flex: 1 }}
+                    numberOfLines={1}
+                  >
+                    TO: {(destinationPoint?.label || navSnapshot.destinationName).toUpperCase()}
+                  </Text>
+                  <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '900', marginLeft: 8 }}>
+                    {navSnapshot.state === 'ARRIVED'
+                      ? 'ARRIVED'
+                      : `${navSnapshot.distanceToNextStepM} m`}
+                  </Text>
+                </View>
+
+                <Text
+                  style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginTop: 2 }}
+                  numberOfLines={2}
+                >
+                  {navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                    ? "You're off route. Recalculating..."
+                    : navSnapshot.currentInstruction}
+                </Text>
+
+                {navSnapshot.gpsAccuracyM !== null && (
+                  <Text style={{ color: '#D1FAE5', fontSize: 11, fontWeight: '600', marginTop: 2 }}>
+                    Live GPS (±{navSnapshot.gpsAccuracyM} m) • {navSnapshot.state.replace(/_/g, ' ')}
+                  </Text>
+                )}
+              </View>
+            </View>
+
+            {navSnapshot.nextInstruction && navSnapshot.state === 'NAVIGATING' && (
+              <View
+                style={{
+                  marginTop: 8,
+                  paddingTop: 7,
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: 'rgba(255,255,255,0.24)',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <Ionicons name="return-down-forward" size={14} color="#A7F3D0" />
+                <Text
+                  style={{ color: '#ECFDF5', fontSize: 11.5, fontWeight: '600', flex: 1 }}
+                  numberOfLines={1}
+                >
+                  Then: {navSnapshot.nextInstruction}
+                </Text>
+              </View>
+            )}
+          </View>
         ) : (
-          /* GOOGLE-MAPS-STYLE FROM (A) & TO (B) CAMPUS DIRECTIONS PLANNER */
+          /* ROUTE PREVIEW MODE: COMPACT FROM (A) & TO (B) CAMPUS DIRECTIONS PLANNER */
           <View
             style={[
               styles.plannerCard,
               isGlass && {
-                backgroundColor: 'rgba(255, 255, 255, 0.84)',
-                borderColor: 'rgba(255, 255, 255, 0.65)',
-                overflow: 'hidden',
+                backgroundColor: '#FFFFFF',
+                borderColor: '#CBD5E1',
               },
             ]}
           >
-            {isGlass && <BlurView intensity={65} tint="light" style={StyleSheet.absoluteFill} />}
-            {/* Planner Top Bar: Back + Walking/Vehicle Switcher + Swap + Close */}
+            {/* Planner Top Bar: Back + Walking/Vehicle Switcher + Swap */}
             <View style={styles.plannerTopRow}>
               <TouchableOpacity
                 style={styles.plannerIconBtn}
@@ -1208,7 +1297,7 @@ export default function MapScreen() {
                   }
                   numberOfLines={1}
                 >
-                  {originPoint ? originPoint.label : 'Tap to choose starting point (From)...'}
+                  {originPoint ? originPoint.label : 'Choose starting point (From)...'}
                 </Text>
                 <Ionicons name="chevron-down" size={15} color={Colors.textMuted} />
               </TouchableOpacity>
@@ -1220,27 +1309,10 @@ export default function MapScreen() {
               >
                 <Ionicons name="locate" size={17} color={Colors.primary} />
               </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.miniActionBtn,
-                  pickingTarget === 'ORIGIN' && styles.miniActionBtnActive,
-                ]}
-                onPress={() =>
-                  setPickingTarget((prev) => (prev === 'ORIGIN' ? null : 'ORIGIN'))
-                }
-                accessibilityLabel="Tap on map to pick From location"
-              >
-                <Ionicons
-                  name="pin"
-                  size={16}
-                  color={pickingTarget === 'ORIGIN' ? '#FFFFFF' : Colors.primary}
-                />
-              </TouchableOpacity>
             </View>
 
             {/* TO (Destination B) Selector Row */}
-            <View style={[styles.inputEndpointRow, { marginTop: 7 }]}>
+            <View style={[styles.inputEndpointRow, { marginTop: 6 }]}>
               <View style={[styles.dotBadge, { backgroundColor: '#DC2626' }]}>
                 <Text style={styles.dotBadgeText}>B</Text>
               </View>
@@ -1268,7 +1340,7 @@ export default function MapScreen() {
                 >
                   {destinationPoint
                     ? destinationPoint.label
-                    : 'Tap here to select Destination (To)...'}
+                    : 'Choose destination (To)...'}
                 </Text>
                 <Ionicons
                   name="chevron-down"
@@ -1302,102 +1374,12 @@ export default function MapScreen() {
               <View style={styles.pickOnMapBanner}>
                 <Ionicons name="hand-left-outline" size={15} color="#FFFFFF" />
                 <Text style={styles.pickOnMapText}>
-                  Tap any building, pin, or exact spot on the map to set{' '}
+                  Tap any building or spot on the map to set{' '}
                   {pickingTarget === 'ORIGIN' ? 'Start (A)' : 'Destination (B)'}
                 </Text>
                 <TouchableOpacity onPress={() => setPickingTarget(null)}>
                   <Text style={styles.pickOnMapCancel}>Cancel</Text>
                 </TouchableOpacity>
-              </View>
-            )}
-
-            {/* GOOGLE MAPS REAL-TIME GPS NAVIGATION HEADER BANNER */}
-            {isActivelyNavigating && activeRoute && (
-              <View
-                style={{
-                  marginTop: 8,
-                  backgroundColor:
-                    navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
-                      ? '#B45309'
-                      : navSnapshot.state === 'LOCATION_UNAVAILABLE'
-                      ? '#475569'
-                      : navSnapshot.state === 'ARRIVED'
-                      ? '#15803D'
-                      : '#0F766E',
-                  borderRadius: 14,
-                  padding: 12,
-                  gap: 6,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <View
-                    style={{
-                      width: 42,
-                      height: 42,
-                      borderRadius: 12,
-                      backgroundColor: 'rgba(255,255,255,0.18)',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Ionicons
-                      name={
-                        navSnapshot.state === 'ARRIVED'
-                          ? 'checkmark-circle'
-                          : navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
-                          ? 'warning'
-                          : activeRoute.steps && activeRoute.steps[navSnapshot.currentStepIndex]
-                          ? getManeuverIcon(activeRoute.steps[navSnapshot.currentStepIndex])
-                          : 'navigate'
-                      }
-                      size={22}
-                      color="#FFFFFF"
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#A7F3D0', fontSize: 10.5, fontWeight: '800' }}>
-                      DESTINATION: {(destinationPoint?.label || navSnapshot.destinationName).toUpperCase()}
-                    </Text>
-                    <Text
-                      style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800', marginTop: 1 }}
-                      numberOfLines={2}
-                    >
-                      {navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
-                        ? "You're off route. Recalculating..."
-                        : `NEXT: ${navSnapshot.currentInstruction}`}
-                    </Text>
-                    <Text style={{ color: '#E2E8F0', fontSize: 11, fontWeight: '700', marginTop: 2 }}>
-                      {navSnapshot.state === 'ARRIVED'
-                        ? 'Destination reached'
-                        : `DISTANCE TO NEXT STEP: ${navSnapshot.distanceToNextStepM} m${
-                            navSnapshot.gpsAccuracyM !== null
-                              ? ` • GPS ±${navSnapshot.gpsAccuracyM} m`
-                              : ''
-                          }`}
-                    </Text>
-                  </View>
-                </View>
-
-                {navSnapshot.nextInstruction && navSnapshot.state === 'NAVIGATING' && (
-                  <View
-                    style={{
-                      borderTopWidth: StyleSheet.hairlineWidth,
-                      borderTopColor: 'rgba(255,255,255,0.25)',
-                      paddingTop: 5,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 5,
-                    }}
-                  >
-                    <Ionicons name="return-down-forward" size={13} color="#A7F3D0" />
-                    <Text
-                      style={{ color: '#ECFDF5', fontSize: 11, fontWeight: '600', flex: 1 }}
-                      numberOfLines={1}
-                    >
-                      Then: {navSnapshot.nextInstruction}
-                    </Text>
-                  </View>
-                )}
               </View>
             )}
           </View>
@@ -1410,13 +1392,11 @@ export default function MapScreen() {
           style={[
             styles.routeSheet,
             isGlass && {
-              backgroundColor: 'rgba(255, 255, 255, 0.86)',
-              borderColor: 'rgba(255, 255, 255, 0.68)',
-              overflow: 'hidden',
+              backgroundColor: '#FFFFFF',
+              borderColor: '#CBD5E1',
             },
           ]}
         >
-          {isGlass && <BlurView intensity={65} tint="light" style={StyleSheet.absoluteFill} />}
           <TouchableOpacity
             style={styles.sheetGrabArea}
             activeOpacity={0.8}
@@ -1838,13 +1818,11 @@ export default function MapScreen() {
           style={[
             styles.bottomSheet,
             isGlass && {
-              backgroundColor: 'rgba(255, 255, 255, 0.86)',
-              borderColor: 'rgba(255, 255, 255, 0.68)',
-              overflow: 'hidden',
+              backgroundColor: '#FFFFFF',
+              borderColor: '#CBD5E1',
             },
           ]}
         >
-          {isGlass && <BlurView intensity={65} tint="light" style={StyleSheet.absoluteFill} />}
           <View style={styles.dragPill} />
 
           <View style={styles.sheetHeader}>

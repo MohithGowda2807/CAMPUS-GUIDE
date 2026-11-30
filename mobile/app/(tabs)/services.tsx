@@ -10,7 +10,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { useCampusData } from '../../src/context/CampusDataContext';
 import { useTheme } from '../../src/context/ThemeContext';
@@ -131,7 +130,6 @@ export default function ServicesScreen() {
             },
           ]}
         >
-          {isGlass && <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />}
           <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
             Indoor & Campus Services
           </Text>

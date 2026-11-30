@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
 import {
   Map,
@@ -22,12 +22,11 @@ import type {
 import { Colors } from '../theme/colors';
 import { Radius, Spacing } from '../theme/spacing';
 
-// RVCE Campus Master Coordinates (Exact same baseline as website)
+// RVCE Campus Master Coordinates
 export const RVCE_CENTER_LNG = 77.49985;
 export const RVCE_CENTER_LAT = 12.92355;
 export const DEFAULT_ZOOM = 16.8;
 
-// MapLibre Raster Style for OpenStreetMap (Exact tile URL as website)
 const OSM_RASTER_STYLE = {
   version: 8 as const,
   sources: {
@@ -81,815 +80,854 @@ interface NativeCampusMapProps {
   onRecenterFollow?: () => void;
 }
 
-export const NativeCampusMap: React.FC<NativeCampusMapProps> = ({
-  buildings,
-  facilities,
-  geometries,
-  selectedBuildingId,
-  selectedFacilityId,
-  originPoint = null,
-  destinationPoint = null,
-  activeRoute = null,
-  pickingTarget = null,
-  directionsOpen = false,
-  travelMode = 'WALKING',
-  userCoords = null,
-  focusedCoord = null,
-  travelledCoordinates = [],
-  remainingLegs = [],
-  isNavigating = false,
-  followUser = false,
-  headingOriented = false,
-  userHeadingDeg = null,
-  hasBottomOverlay = false,
-  onSelectBuilding,
-  onSelectFacility,
-  onMapCoordinatePress,
-  onLocateUser,
-  onToggleTravelMode,
-  onResetCampus,
-  onUserPanMap,
-  onRecenterFollow,
-}) => {
-  const mapRef = useRef<MapRef | null>(null);
-  const cameraRef = useRef<CameraRef | null>(null);
-  const lastMarkerTapRef = useRef<number>(0);
-  const zoomTrackRef = useRef<number>(DEFAULT_ZOOM);
+interface BuildingMarkerItemProps {
+  building: Building;
+  isOrigin: boolean;
+  isDest: boolean;
+  isSelected: boolean;
+  isNavigating: boolean;
+  onSelect: (b: Building) => void;
+}
 
-  // Deduplicated marker press helper so touch works reliably whether dispatched by
-  // MapLibre native MarkerViewManager or inner React Native TouchableOpacity
-  const triggerOnce = (fn: () => void) => {
-    const now = Date.now();
-    if (now - lastMarkerTapRef.current < 280) return;
-    lastMarkerTapRef.current = now;
-    fn();
-  };
-
-  // 1. Sync camera smoothly when selected building changes
-  useEffect(() => {
-    if (!selectedBuildingId || activeRoute) return;
-    const b = buildings.find((x) => x.building_id === selectedBuildingId);
-    if (b) {
-      zoomTrackRef.current = 18;
-      cameraRef.current?.easeTo({
-        center: [b.longitude, b.latitude],
-        zoom: 18,
-        duration: 450,
-      });
-    }
-  }, [selectedBuildingId, buildings, activeRoute]);
-
-  // 2. Sync camera smoothly when selected facility changes
-  useEffect(() => {
-    if (!selectedFacilityId || activeRoute) return;
-    const f = facilities.find((x) => x.facility_id === selectedFacilityId);
-    if (f && f.latitude && f.longitude) {
-      zoomTrackRef.current = 18.1;
-      cameraRef.current?.easeTo({
-        center: [f.longitude, f.latitude],
-        zoom: 18.1,
-        duration: 450,
-      });
-    }
-  }, [selectedFacilityId, facilities, activeRoute]);
-
-  // 3. Frame entire active route cleanly between top planner card and bottom route card
-  useEffect(() => {
-    if (!activeRoute || !activeRoute.legs || activeRoute.legs.length === 0) return;
-    let minLat = 90;
-    let maxLat = -90;
-    let minLng = 180;
-    let maxLng = -180;
-    let count = 0;
-
-    for (const leg of activeRoute.legs) {
-      for (const [lat, lng] of leg.coordinates) {
-        if (lat < minLat) minLat = lat;
-        if (lat > maxLat) maxLat = lat;
-        if (lng < minLng) minLng = lng;
-        if (lng > maxLng) maxLng = lng;
-        count += 1;
-      }
+const BuildingMarkerItem = React.memo<BuildingMarkerItemProps>(
+  ({ building, isOrigin, isDest, isSelected, isNavigating, onSelect }) => {
+    // During active navigation, hide non-endpoint building pins so the route & map are 100% clean and lag-free
+    if (isNavigating && !isOrigin && !isDest && !isSelected) {
+      return null;
     }
 
-    if (count >= 2) {
-      // Ensure non-zero bounding box
-      const padDelta = 0.00025;
-      const west = minLng - padDelta;
-      const south = minLat - padDelta;
-      const east = maxLng + padDelta;
-      const north = maxLat + padDelta;
+    return (
+      <Marker
+        id={`marker-${building.building_id}`}
+        lngLat={[building.longitude, building.latitude]}
+        anchor="center"
+        onPress={() => onSelect(building)}
+      >
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => onSelect(building)}
+          style={[styles.markerContainer, isSelected && styles.markerContainerSelected]}
+        >
+          <View
+            style={[
+              styles.markerPin,
+              isOrigin
+                ? styles.markerPinOrigin
+                : isDest || isSelected
+                ? styles.markerPinSelected
+                : styles.markerPinDefault,
+            ]}
+          >
+            {isOrigin ? (
+              <Text style={styles.endpointPinLetter}>A</Text>
+            ) : isDest ? (
+              <Text style={styles.endpointPinLetter}>B</Text>
+            ) : (
+              <Ionicons
+                name={isSelected ? 'business' : 'location'}
+                size={isSelected ? 14 : 11}
+                color="#FFFFFF"
+              />
+            )}
+          </View>
+          <View
+            style={[
+              styles.labelTag,
+              isOrigin
+                ? styles.labelTagOrigin
+                : isDest || isSelected
+                ? styles.labelTagSelected
+                : null,
+            ]}
+          >
+            <Text
+              style={[styles.labelText, isSelected && styles.labelTextSelected]}
+              numberOfLines={1}
+            >
+              {building.building_code}
+            </Text>
+          </View>
+        </TouchableOpacity>
+      </Marker>
+    );
+  },
+  (prev, next) =>
+    prev.building.building_id === next.building.building_id &&
+    prev.isOrigin === next.isOrigin &&
+    prev.isDest === next.isDest &&
+    prev.isSelected === next.isSelected &&
+    prev.isNavigating === next.isNavigating
+);
 
-      cameraRef.current?.fitBounds([west, south, east, north], {
-        padding: {
-          top: directionsOpen ? 235 : 140,
-          bottom: 245,
-          left: 48,
-          right: 64,
-        },
-        duration: 550,
-      });
-    }
-  }, [activeRoute, directionsOpen]);
+interface FacilityMarkerItemProps {
+  facility: FacilityItem;
+  isOrigin: boolean;
+  isDest: boolean;
+  isSelected: boolean;
+  isNavigating: boolean;
+  onSelect: (f: FacilityItem) => void;
+}
 
-  // 4. Focus specific step maneuver or GPS coordinate when requested
-  useEffect(() => {
-    if (!focusedCoord) return;
-    zoomTrackRef.current = 18.5;
-    cameraRef.current?.easeTo({
-      center: [focusedCoord.lng, focusedCoord.lat],
-      zoom: 18.5,
-      duration: 400,
-    });
-  }, [focusedCoord]);
-
-  // 5. Follow-User camera tracking during real-time GPS navigation
-  useEffect(() => {
-    if (!isNavigating || !followUser || !userCoords) return;
-    zoomTrackRef.current = 18.4;
-    cameraRef.current?.easeTo({
-      center: [userCoords.lng, userCoords.lat],
-      zoom: 18.4,
-      bearing: headingOriented && typeof userHeadingDeg === 'number' ? userHeadingDeg : 0,
-      duration: 500,
-    });
-  }, [isNavigating, followUser, userCoords, headingOriented, userHeadingDeg]);
-
-  // Separate Campus Boundary and Building Footprints
-  const { boundaryGeoJson, buildingsGeoJson } = useMemo(() => {
-    const boundaryFeatures: any[] = [];
-    const buildingFeatures: any[] = [];
-
-    for (const g of geometries) {
-      if (!g.geometry) continue;
-
-      if (g.entity_type === 'CAMPUS_BOUNDARY') {
-        boundaryFeatures.push({
-          type: 'Feature',
-          properties: { name: g.name },
-          geometry: g.geometry,
-        });
-      } else if (g.entity_type === 'BUILDING_FOOTPRINT') {
-        const isSelected =
-          g.mysql_id === selectedBuildingId ||
-          (originPoint?.source === 'BUILDING' && originPoint.entityId === g.mysql_id) ||
-          (destinationPoint?.source === 'BUILDING' && destinationPoint.entityId === g.mysql_id);
-        buildingFeatures.push({
-          type: 'Feature',
-          properties: {
-            mysql_id: g.mysql_id,
-            name: g.name,
-            code: g.code,
-            isSelected,
-          },
-          geometry: g.geometry,
-        });
-      }
-    }
-
-    return {
-      boundaryGeoJson: {
-        type: 'FeatureCollection',
-        features: boundaryFeatures,
-      } as GeoJSON.FeatureCollection,
-      buildingsGeoJson: {
-        type: 'FeatureCollection',
-        features: buildingFeatures,
-      } as GeoJSON.FeatureCollection,
-    };
-  }, [geometries, selectedBuildingId, originPoint, destinationPoint]);
-
-  // Active Route Multi-Segment GeoJSON (splits into travelled trail vs remaining legs during active navigation)
-  const { routeGeoJson, travelledGeoJson, endpointsGeoJson } = useMemo(() => {
-    const lineFeatures: any[] = [];
-    const activeLegsToRender =
-      isNavigating && remainingLegs && remainingLegs.length > 0
-        ? remainingLegs
-        : activeRoute?.legs || [];
-
-    if (activeRoute && activeLegsToRender.length > 0) {
-      activeLegsToRender.forEach((leg, idx) => {
-        if (!leg.coordinates || leg.coordinates.length < 2) return;
-        const coords = leg.coordinates.map(([lat, lng]) => [lng, lat]);
-
-        lineFeatures.push({
-          type: 'Feature',
-          properties: {
-            legIndex: idx,
-            legType: leg.leg_type,
-            isDrive: leg.leg_type === 'DRIVE',
-            isWalk: leg.leg_type === 'WALK',
-            isConnector: leg.leg_type === 'ACCESS_CONNECTOR',
-          },
-          geometry: {
-            type: 'LineString',
-            coordinates: coords,
-          },
-        });
-      });
+const FacilityMarkerItem = React.memo<FacilityMarkerItemProps>(
+  ({ facility, isOrigin, isDest, isSelected, isNavigating, onSelect }) => {
+    if (!facility.latitude || !facility.longitude) return null;
+    if (isNavigating && !isOrigin && !isDest && !isSelected) {
+      return null;
     }
 
-    const travelledFeature =
-      isNavigating && travelledCoordinates && travelledCoordinates.length >= 2
-        ? ({
-            type: 'FeatureCollection',
-            features: [
+    return (
+      <Marker
+        id={`fac-${facility.facility_id}`}
+        lngLat={[facility.longitude, facility.latitude]}
+        anchor="center"
+        onPress={() => onSelect(facility)}
+      >
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => onSelect(facility)}
+          style={styles.facilityHitbox}
+        >
+          <View
+            style={[
+              styles.facilityDot,
+              isSelected && styles.facilityDotSelected,
               {
-                type: 'Feature',
-                properties: {},
-                geometry: {
-                  type: 'LineString',
-                  coordinates: travelledCoordinates.map(([lat, lng]) => [lng, lat]),
-                },
+                backgroundColor: isOrigin
+                  ? '#15803D'
+                  : isDest
+                  ? '#DC2626'
+                  : getFacilityColor(facility.category),
               },
-            ],
-          } as GeoJSON.FeatureCollection)
-        : null;
+            ]}
+          >
+            {isOrigin ? (
+              <Text style={styles.endpointPinLetter}>A</Text>
+            ) : isDest ? (
+              <Text style={styles.endpointPinLetter}>B</Text>
+            ) : (
+              <Ionicons name={getFacilityIcon(facility.category)} size={11} color="#FFFFFF" />
+            )}
+          </View>
+        </TouchableOpacity>
+      </Marker>
+    );
+  },
+  (prev, next) =>
+    prev.facility.facility_id === next.facility.facility_id &&
+    prev.isOrigin === next.isOrigin &&
+    prev.isDest === next.isDest &&
+    prev.isSelected === next.isSelected &&
+    prev.isNavigating === next.isNavigating
+);
 
-    const ptFeatures: any[] = [];
-    const fromPt = activeRoute?.from ?? originPoint;
-    const toPt = activeRoute?.to ?? destinationPoint;
+export const NativeCampusMap: React.FC<NativeCampusMapProps> = React.memo(
+  ({
+    buildings,
+    facilities,
+    geometries,
+    selectedBuildingId,
+    selectedFacilityId,
+    originPoint = null,
+    destinationPoint = null,
+    activeRoute = null,
+    pickingTarget = null,
+    directionsOpen = false,
+    userCoords = null,
+    focusedCoord = null,
+    travelledCoordinates = [],
+    remainingLegs = [],
+    isNavigating = false,
+    followUser = false,
+    headingOriented = false,
+    userHeadingDeg = null,
+    hasBottomOverlay = false,
+    onSelectBuilding,
+    onSelectFacility,
+    onMapCoordinatePress,
+    onLocateUser,
+    onResetCampus,
+    onUserPanMap,
+    onRecenterFollow,
+  }) => {
+    const mapRef = useRef<MapRef | null>(null);
+    const cameraRef = useRef<CameraRef | null>(null);
+    const lastMarkerTapRef = useRef<number>(0);
+    const zoomTrackRef = useRef<number>(DEFAULT_ZOOM);
 
-    if (directionsOpen && fromPt) {
-      ptFeatures.push({
-        type: 'Feature',
-        properties: { role: 'ORIGIN', label: 'A' },
-        geometry: { type: 'Point', coordinates: [fromPt.lng, fromPt.lat] },
-      });
-    }
-    if (directionsOpen && toPt) {
-      ptFeatures.push({
-        type: 'Feature',
-        properties: { role: 'DEST', label: 'B' },
-        geometry: { type: 'Point', coordinates: [toPt.lng, toPt.lat] },
-      });
-    }
+    const triggerOnce = useCallback((fn: () => void) => {
+      const now = Date.now();
+      if (now - lastMarkerTapRef.current < 280) return;
+      lastMarkerTapRef.current = now;
+      fn();
+    }, []);
 
-    return {
-      routeGeoJson:
-        lineFeatures.length > 0
-          ? ({ type: 'FeatureCollection', features: lineFeatures } as GeoJSON.FeatureCollection)
-          : null,
-      travelledGeoJson: travelledFeature,
-      endpointsGeoJson:
-        ptFeatures.length > 0
-          ? ({ type: 'FeatureCollection', features: ptFeatures } as GeoJSON.FeatureCollection)
-          : null,
-    };
-  }, [
-    activeRoute,
-    originPoint,
-    destinationPoint,
-    directionsOpen,
-    isNavigating,
-    remainingLegs,
-    travelledCoordinates,
-  ]);
+    // 1. Sync camera smoothly when selected building changes
+    useEffect(() => {
+      if (!selectedBuildingId || activeRoute) return;
+      const b = buildings.find((x) => x.building_id === selectedBuildingId);
+      if (b) {
+        zoomTrackRef.current = 18;
+        cameraRef.current?.easeTo({
+          center: [b.longitude, b.latitude],
+          zoom: 18,
+          duration: 380,
+        });
+      }
+    }, [selectedBuildingId, buildings, activeRoute]);
 
-  const handleBuildingSelect = (b: Building) => {
-    if (!pickingTarget && !directionsOpen) {
-      zoomTrackRef.current = 18;
-      cameraRef.current?.easeTo({
-        center: [b.longitude, b.latitude],
-        zoom: 18,
-        duration: 380,
-      });
-    }
-    onSelectBuilding?.(b);
-  };
+    // 2. Sync camera smoothly when selected facility changes
+    useEffect(() => {
+      if (!selectedFacilityId || activeRoute) return;
+      const f = facilities.find((x) => x.facility_id === selectedFacilityId);
+      if (f && f.latitude && f.longitude) {
+        zoomTrackRef.current = 18.1;
+        cameraRef.current?.easeTo({
+          center: [f.longitude, f.latitude],
+          zoom: 18.1,
+          duration: 380,
+        });
+      }
+    }, [selectedFacilityId, facilities, activeRoute]);
 
-  const handleFacilitySelect = (f: FacilityItem) => {
-    if (!pickingTarget && !directionsOpen && f.latitude && f.longitude) {
-      zoomTrackRef.current = 18.1;
-      cameraRef.current?.easeTo({
-        center: [f.longitude, f.latitude],
-        zoom: 18.1,
-        duration: 380,
-      });
-    }
-    onSelectFacility?.(f);
-  };
+    // 3. Frame entire active route cleanly between top planner card and bottom route card
+    useEffect(() => {
+      if (!activeRoute || !activeRoute.legs || activeRoute.legs.length === 0 || isNavigating) return;
+      let minLat = 90;
+      let maxLat = -90;
+      let minLng = 180;
+      let maxLng = -180;
+      let count = 0;
 
-  const handleZoomBy = async (delta: number) => {
-    try {
-      const currentZoom = await mapRef.current?.getZoom();
-      const base = typeof currentZoom === 'number' ? currentZoom : zoomTrackRef.current;
-      const next = Math.max(14.5, Math.min(19, base + delta));
-      zoomTrackRef.current = next;
-      cameraRef.current?.zoomTo(next, { duration: 220 });
-    } catch {
-      const next = Math.max(14.5, Math.min(19, zoomTrackRef.current + delta));
-      zoomTrackRef.current = next;
-      cameraRef.current?.zoomTo(next, { duration: 220 });
-    }
-  };
-
-  const handleReset = () => {
-    zoomTrackRef.current = DEFAULT_ZOOM;
-    cameraRef.current?.easeTo({
-      center: [RVCE_CENTER_LNG, RVCE_CENTER_LAT],
-      zoom: DEFAULT_ZOOM,
-      bearing: 0,
-      pitch: 0,
-      duration: 450,
-    });
-    onResetCampus?.();
-  };
-
-  return (
-    <View
-      style={styles.container}
-      onTouchMove={() => {
-        if (isNavigating && followUser) {
-          onUserPanMap?.();
+      for (const leg of activeRoute.legs) {
+        for (const [lat, lng] of leg.coordinates) {
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+          if (lng < minLng) minLng = lng;
+          if (lng > maxLng) maxLng = lng;
+          count += 1;
         }
-      }}
-    >
-      <Map
-        ref={mapRef}
-        style={styles.map}
-        androidView="texture"
-        mapStyle={OSM_RASTER_STYLE as any}
-        logo={false}
-        attribution={false}
-        onRegionDidChange={(e: any) => {
-          const z = e?.nativeEvent?.zoom;
-          if (typeof z === 'number') zoomTrackRef.current = z;
-        }}
-        onPress={(e: any) => {
-          // Guard against synthetic bubble right after a marker/polygon press
-          if (Date.now() - lastMarkerTapRef.current < 300) return;
+      }
 
-          const features = e?.nativeEvent?.features ?? e?.features;
-          if (Array.isArray(features) && features.length > 0) {
-            const bFeat = features.find((f: any) => f?.properties?.mysql_id);
-            if (bFeat) {
-              const matched = buildings.find(
-                (b) => b.building_id === Number(bFeat.properties.mysql_id)
-              );
-              if (matched) {
-                triggerOnce(() => handleBuildingSelect(matched));
-                return;
-              }
-            }
+      if (count >= 2) {
+        const padDelta = 0.00025;
+        const west = minLng - padDelta;
+        const south = minLat - padDelta;
+        const east = maxLng + padDelta;
+        const north = maxLat + padDelta;
+
+        cameraRef.current?.fitBounds([west, south, east, north], {
+          padding: {
+            top: directionsOpen ? 195 : 130,
+            bottom: 220,
+            left: 44,
+            right: 56,
+          },
+          duration: 450,
+        });
+      }
+    }, [activeRoute, directionsOpen, isNavigating]);
+
+    // 4. Focus specific step maneuver or GPS coordinate when requested
+    useEffect(() => {
+      if (!focusedCoord) return;
+      zoomTrackRef.current = 18.5;
+      cameraRef.current?.easeTo({
+        center: [focusedCoord.lng, focusedCoord.lat],
+        zoom: 18.5,
+        duration: 350,
+      });
+    }, [focusedCoord]);
+
+    // 5. Follow-User camera tracking during real-time GPS navigation
+    useEffect(() => {
+      if (!isNavigating || !followUser || !userCoords) return;
+      zoomTrackRef.current = 18.4;
+      cameraRef.current?.easeTo({
+        center: [userCoords.lng, userCoords.lat],
+        zoom: 18.4,
+        bearing: headingOriented && typeof userHeadingDeg === 'number' ? userHeadingDeg : 0,
+        duration: 420,
+      });
+    }, [isNavigating, followUser, userCoords, headingOriented, userHeadingDeg]);
+
+    // Separate Campus Boundary and Building Footprints
+    const { boundaryGeoJson, buildingsGeoJson } = useMemo(() => {
+      const boundaryFeatures: any[] = [];
+      const buildingFeatures: any[] = [];
+
+      const origBldgId =
+        originPoint?.source === 'BUILDING' ? originPoint.entityId : null;
+      const destBldgId =
+        destinationPoint?.source === 'BUILDING' ? destinationPoint.entityId : null;
+
+      for (const g of geometries) {
+        if (!g.geometry) continue;
+
+        if (g.entity_type === 'CAMPUS_BOUNDARY') {
+          boundaryFeatures.push({
+            type: 'Feature',
+            properties: { name: g.name },
+            geometry: g.geometry,
+          });
+        } else if (g.entity_type === 'BUILDING_FOOTPRINT') {
+          const isSelected =
+            g.mysql_id === selectedBuildingId ||
+            g.mysql_id === origBldgId ||
+            g.mysql_id === destBldgId;
+          buildingFeatures.push({
+            type: 'Feature',
+            properties: {
+              mysql_id: g.mysql_id,
+              name: g.name,
+              code: g.code,
+              isSelected,
+            },
+            geometry: g.geometry,
+          });
+        }
+      }
+
+      return {
+        boundaryGeoJson: {
+          type: 'FeatureCollection',
+          features: boundaryFeatures,
+        } as GeoJSON.FeatureCollection,
+        buildingsGeoJson: {
+          type: 'FeatureCollection',
+          features: buildingFeatures,
+        } as GeoJSON.FeatureCollection,
+      };
+    }, [
+      geometries,
+      selectedBuildingId,
+      originPoint?.source,
+      originPoint?.entityId,
+      destinationPoint?.source,
+      destinationPoint?.entityId,
+    ]);
+
+    // Active Route Multi-Segment GeoJSON (splits into travelled trail vs remaining legs during active navigation)
+    const { routeGeoJson, travelledGeoJson, endpointsGeoJson } = useMemo(() => {
+      const lineFeatures: any[] = [];
+      const activeLegsToRender =
+        isNavigating && remainingLegs && remainingLegs.length > 0
+          ? remainingLegs
+          : activeRoute?.legs || [];
+
+      if (activeRoute && activeLegsToRender.length > 0) {
+        activeLegsToRender.forEach((leg, idx) => {
+          if (!leg.coordinates || leg.coordinates.length < 2) return;
+          const coords = leg.coordinates.map(([lat, lng]) => [lng, lat]);
+
+          lineFeatures.push({
+            type: 'Feature',
+            properties: {
+              legIndex: idx,
+              legType: leg.leg_type,
+              isDrive: leg.leg_type === 'DRIVE',
+              isWalk: leg.leg_type === 'WALK',
+              isConnector: leg.leg_type === 'ACCESS_CONNECTOR',
+            },
+            geometry: {
+              type: 'LineString',
+              coordinates: coords,
+            },
+          });
+        });
+      }
+
+      const travelledFeature =
+        isNavigating && travelledCoordinates && travelledCoordinates.length >= 2
+          ? ({
+              type: 'FeatureCollection',
+              features: [
+                {
+                  type: 'Feature',
+                  properties: {},
+                  geometry: {
+                    type: 'LineString',
+                    coordinates: travelledCoordinates.map(([lat, lng]) => [lng, lat]),
+                  },
+                },
+              ],
+            } as GeoJSON.FeatureCollection)
+          : null;
+
+      const ptFeatures: any[] = [];
+      const fromPt = activeRoute?.from ?? originPoint;
+      const toPt = activeRoute?.to ?? destinationPoint;
+
+      if (directionsOpen && fromPt) {
+        ptFeatures.push({
+          type: 'Feature',
+          properties: { role: 'ORIGIN', label: 'A' },
+          geometry: { type: 'Point', coordinates: [fromPt.lng, fromPt.lat] },
+        });
+      }
+      if (directionsOpen && toPt) {
+        ptFeatures.push({
+          type: 'Feature',
+          properties: { role: 'DEST', label: 'B' },
+          geometry: { type: 'Point', coordinates: [toPt.lng, toPt.lat] },
+        });
+      }
+
+      return {
+        routeGeoJson:
+          lineFeatures.length > 0
+            ? ({ type: 'FeatureCollection', features: lineFeatures } as GeoJSON.FeatureCollection)
+            : null,
+        travelledGeoJson: travelledFeature,
+        endpointsGeoJson:
+          ptFeatures.length > 0
+            ? ({ type: 'FeatureCollection', features: ptFeatures } as GeoJSON.FeatureCollection)
+            : null,
+      };
+    }, [
+      activeRoute,
+      originPoint,
+      destinationPoint,
+      directionsOpen,
+      isNavigating,
+      remainingLegs,
+      travelledCoordinates,
+    ]);
+
+    const handleBuildingSelect = useCallback(
+      (b: Building) => {
+        triggerOnce(() => {
+          if (!pickingTarget && !directionsOpen) {
+            zoomTrackRef.current = 18;
+            cameraRef.current?.easeTo({
+              center: [b.longitude, b.latitude],
+              zoom: 18,
+              duration: 340,
+            });
           }
+          onSelectBuilding?.(b);
+        });
+      },
+      [pickingTarget, directionsOpen, onSelectBuilding, triggerOnce]
+    );
 
-          const lngLat = e?.nativeEvent?.lngLat ?? e?.lngLat;
-          if (Array.isArray(lngLat) && lngLat.length >= 2) {
-            const [lng, lat] = lngLat;
-            onMapCoordinatePress?.(Number(lat), Number(lng));
+    const handleFacilitySelect = useCallback(
+      (f: FacilityItem) => {
+        triggerOnce(() => {
+          if (!pickingTarget && !directionsOpen && f.latitude && f.longitude) {
+            zoomTrackRef.current = 18.1;
+            cameraRef.current?.easeTo({
+              center: [f.longitude, f.latitude],
+              zoom: 18.1,
+              duration: 340,
+            });
+          }
+          onSelectFacility?.(f);
+        });
+      },
+      [pickingTarget, directionsOpen, onSelectFacility, triggerOnce]
+    );
+
+    const handleReset = useCallback(() => {
+      zoomTrackRef.current = DEFAULT_ZOOM;
+      cameraRef.current?.easeTo({
+        center: [RVCE_CENTER_LNG, RVCE_CENTER_LAT],
+        zoom: DEFAULT_ZOOM,
+        bearing: 0,
+        pitch: 0,
+        duration: 380,
+      });
+      onResetCampus?.();
+    }, [onResetCampus]);
+
+    return (
+      <View
+        style={styles.container}
+        onTouchMove={() => {
+          if (isNavigating && followUser) {
+            onUserPanMap?.();
           }
         }}
       >
-        <Camera
-          ref={cameraRef}
-          initialViewState={{
-            center: [RVCE_CENTER_LNG, RVCE_CENTER_LAT],
-            zoom: DEFAULT_ZOOM,
+        <Map
+          ref={mapRef}
+          style={styles.map}
+          androidView="surface"
+          mapStyle={OSM_RASTER_STYLE as any}
+          logo={false}
+          attribution={false}
+          onRegionDidChange={(e: any) => {
+            const z = e?.nativeEvent?.zoom;
+            if (typeof z === 'number') zoomTrackRef.current = z;
           }}
-          minZoom={14}
-          maxZoom={19}
-        />
-
-        {/* 1. Verified Campus Boundary Polygon */}
-        <GeoJSONSource id="campus-boundary-source" data={boundaryGeoJson}>
-          <Layer
-            id="campus-boundary-fill"
-            type="fill"
-            paint={{
-              'fill-color': '#EDF2FA',
-              'fill-opacity': 0.03,
-            }}
-          />
-          <Layer
-            id="campus-boundary-line"
-            type="line"
-            paint={{
-              'line-color': '#27447E',
-              'line-width': 2.2,
-              'line-dasharray': [6, 5],
-            }}
-          />
-        </GeoJSONSource>
-
-        {/* 2. Verified Building Footprints (28 Surveyed RVCE Buildings — Interactive Tap) */}
-        <GeoJSONSource
-          id="buildings-footprint-source"
-          data={buildingsGeoJson}
-          hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}
           onPress={(e: any) => {
-            e?.stopPropagation?.();
+            if (Date.now() - lastMarkerTapRef.current < 300) return;
+
             const features = e?.nativeEvent?.features ?? e?.features;
-            const feat = Array.isArray(features) ? features[0] : null;
-            if (feat?.properties?.mysql_id) {
-              const matched = buildings.find(
-                (b) => b.building_id === Number(feat.properties.mysql_id)
-              );
-              if (matched) {
-                triggerOnce(() => handleBuildingSelect(matched));
+            if (Array.isArray(features) && features.length > 0) {
+              const bFeat = features.find((f: any) => f?.properties?.mysql_id);
+              if (bFeat) {
+                const matched = buildings.find(
+                  (b) => b.building_id === Number(bFeat.properties.mysql_id)
+                );
+                if (matched) {
+                  handleBuildingSelect(matched);
+                  return;
+                }
               }
+            }
+
+            const lngLat = e?.nativeEvent?.lngLat ?? e?.lngLat;
+            if (Array.isArray(lngLat) && lngLat.length >= 2) {
+              const [lng, lat] = lngLat;
+              onMapCoordinatePress?.(Number(lat), Number(lng));
             }
           }}
         >
-          <Layer
-            id="buildings-fill"
-            type="fill"
-            paint={{
-              'fill-color': [
-                'case',
-                ['==', ['get', 'isSelected'], true],
-                '#1D4ED8',
-                '#3B5998',
-              ] as any,
-              'fill-opacity': [
-                'case',
-                ['==', ['get', 'isSelected'], true],
-                0.32,
-                0.11,
-              ] as any,
+          <Camera
+            ref={cameraRef}
+            initialViewState={{
+              center: [RVCE_CENTER_LNG, RVCE_CENTER_LAT],
+              zoom: DEFAULT_ZOOM,
             }}
+            minZoom={14}
+            maxZoom={19}
           />
-          <Layer
-            id="buildings-line"
-            type="line"
-            paint={{
-              'line-color': [
-                'case',
-                ['==', ['get', 'isSelected'], true],
-                '#1E3A8A',
-                '#27447E',
-              ] as any,
-              'line-width': [
-                'case',
-                ['==', ['get', 'isSelected'], true],
-                2.8,
-                1.4,
-              ] as any,
-            }}
-          />
-        </GeoJSONSource>
 
-        {/* 3a. Completed / Travelled Route Trail Behind User */}
-        {travelledGeoJson && (
-          <GeoJSONSource id="campus-route-travelled-source" data={travelledGeoJson}>
+          {/* 1. Verified Campus Boundary Polygon */}
+          <GeoJSONSource id="campus-boundary-source" data={boundaryGeoJson}>
             <Layer
-              id="route-travelled-line"
-              type="line"
-              layout={{
-                'line-cap': 'round',
-                'line-join': 'round',
-              }}
+              id="campus-boundary-fill"
+              type="fill"
               paint={{
-                'line-color': '#94A3B8',
-                'line-width': 5.5,
-                'line-opacity': 0.72,
+                'fill-color': '#EDF2FA',
+                'fill-opacity': 0.03,
+              }}
+            />
+            <Layer
+              id="campus-boundary-line"
+              type="line"
+              paint={{
+                'line-color': '#27447E',
+                'line-width': 2.2,
+                'line-dasharray': [6, 5],
               }}
             />
           </GeoJSONSource>
-        )}
 
-        {/* 3b. Remaining Planned Navigation Route Polyline Overlay */}
-        {routeGeoJson && (
-          <GeoJSONSource id="campus-route-source" data={routeGeoJson}>
+          {/* 2. Verified Building Footprints (28 Surveyed RVCE Buildings — Interactive Tap) */}
+          <GeoJSONSource
+            id="buildings-footprint-source"
+            data={buildingsGeoJson}
+            hitbox={{ top: 14, bottom: 14, left: 14, right: 14 }}
+            onPress={(e: any) => {
+              e?.stopPropagation?.();
+              const features = e?.nativeEvent?.features ?? e?.features;
+              const feat = Array.isArray(features) ? features[0] : null;
+              if (feat?.properties?.mysql_id) {
+                const matched = buildings.find(
+                  (b) => b.building_id === Number(feat.properties.mysql_id)
+                );
+                if (matched) {
+                  handleBuildingSelect(matched);
+                }
+              }
+            }}
+          >
             <Layer
-              id="route-casing"
-              type="line"
-              layout={{
-                'line-cap': 'round',
-                'line-join': 'round',
-              }}
+              id="buildings-fill"
+              type="fill"
               paint={{
-                'line-color': '#FFFFFF',
-                'line-width': 9.5,
-                'line-opacity': 0.96,
-              }}
-            />
-            <Layer
-              id="route-drive"
-              type="line"
-              filter={['==', ['get', 'isDrive'], true]}
-              layout={{
-                'line-cap': 'round',
-                'line-join': 'round',
-              }}
-              paint={{
-                'line-color': '#1D4ED8',
-                'line-width': 6.2,
-              }}
-            />
-            <Layer
-              id="route-drive-inner"
-              type="line"
-              filter={['==', ['get', 'isDrive'], true]}
-              layout={{
-                'line-cap': 'round',
-                'line-join': 'round',
-              }}
-              paint={{
-                'line-color': '#DBEAFE',
-                'line-width': 1.8,
-              }}
-            />
-            <Layer
-              id="route-walk"
-              type="line"
-              filter={['==', ['get', 'isWalk'], true]}
-              layout={{
-                'line-cap': 'round',
-                'line-join': 'round',
-              }}
-              paint={{
-                'line-color': '#DC2626',
-                'line-width': 4.8,
-                'line-dasharray': [2, 1.4],
-              }}
-            />
-            <Layer
-              id="route-connector"
-              type="line"
-              filter={['==', ['get', 'isConnector'], true]}
-              layout={{
-                'line-cap': 'round',
-                'line-join': 'round',
-              }}
-              paint={{
-                'line-color': '#475569',
-                'line-width': 3.2,
-                'line-dasharray': [1.4, 1.8],
-              }}
-            />
-          </GeoJSONSource>
-        )}
-
-        {/* 4. Native GPU Endpoint Circles for Origin (A) & Destination (B) — Zero Touch Blocking */}
-        {endpointsGeoJson && (
-          <GeoJSONSource id="route-endpoints-source" data={endpointsGeoJson}>
-            <Layer
-              id="route-endpoints-halo"
-              type="circle"
-              paint={{
-                'circle-radius': 12,
-                'circle-color': '#FFFFFF',
-                'circle-opacity': 0.95,
-              }}
-            />
-            <Layer
-              id="route-endpoints-core"
-              type="circle"
-              paint={{
-                'circle-radius': 8.5,
-                'circle-color': [
+                'fill-color': [
                   'case',
-                  ['==', ['get', 'role'], 'ORIGIN'],
-                  '#15803D',
-                  '#DC2626',
+                  ['==', ['get', 'isSelected'], true],
+                  '#1D4ED8',
+                  '#3B5998',
+                ] as any,
+                'fill-opacity': [
+                  'case',
+                  ['==', ['get', 'isSelected'], true],
+                  0.32,
+                  0.11,
+                ] as any,
+              }}
+            />
+            <Layer
+              id="buildings-line"
+              type="line"
+              paint={{
+                'line-color': [
+                  'case',
+                  ['==', ['get', 'isSelected'], true],
+                  '#1E3A8A',
+                  '#27447E',
+                ] as any,
+                'line-width': [
+                  'case',
+                  ['==', ['get', 'isSelected'], true],
+                  2.8,
+                  1.4,
                 ] as any,
               }}
             />
           </GeoJSONSource>
-        )}
 
-        {/* 5. Interactive Verified Building Markers */}
-        {buildings.map((b) => {
-          const isOrigin =
-            directionsOpen &&
-            originPoint?.source === 'BUILDING' &&
-            originPoint.entityId === b.building_id;
-          const isDest =
-            directionsOpen &&
-            destinationPoint?.source === 'BUILDING' &&
-            destinationPoint.entityId === b.building_id;
-          const isSelected = b.building_id === selectedBuildingId || isOrigin || isDest;
+          {/* 3a. Completed / Travelled Route Trail Behind User */}
+          {travelledGeoJson && (
+            <GeoJSONSource id="campus-route-travelled-source" data={travelledGeoJson}>
+              <Layer
+                id="route-travelled-line"
+                type="line"
+                layout={{
+                  'line-cap': 'round',
+                  'line-join': 'round',
+                }}
+                paint={{
+                  'line-color': '#94A3B8',
+                  'line-width': 6,
+                  'line-opacity': 0.8,
+                }}
+              />
+            </GeoJSONSource>
+          )}
 
-          return (
+          {/* 3b. Remaining Planned Navigation Route Polyline Overlay */}
+          {routeGeoJson && (
+            <GeoJSONSource id="campus-route-source" data={routeGeoJson}>
+              <Layer
+                id="route-casing"
+                type="line"
+                layout={{
+                  'line-cap': 'round',
+                  'line-join': 'round',
+                }}
+                paint={{
+                  'line-color': '#FFFFFF',
+                  'line-width': 9.5,
+                  'line-opacity': 0.96,
+                }}
+              />
+              <Layer
+                id="route-drive"
+                type="line"
+                filter={['==', ['get', 'isDrive'], true]}
+                layout={{
+                  'line-cap': 'round',
+                  'line-join': 'round',
+                }}
+                paint={{
+                  'line-color': '#1D4ED8',
+                  'line-width': 6.2,
+                }}
+              />
+              <Layer
+                id="route-drive-inner"
+                type="line"
+                filter={['==', ['get', 'isDrive'], true]}
+                layout={{
+                  'line-cap': 'round',
+                  'line-join': 'round',
+                }}
+                paint={{
+                  'line-color': '#DBEAFE',
+                  'line-width': 1.8,
+                }}
+              />
+              <Layer
+                id="route-walk"
+                type="line"
+                filter={['==', ['get', 'isWalk'], true]}
+                layout={{
+                  'line-cap': 'round',
+                  'line-join': 'round',
+                }}
+                paint={{
+                  'line-color': '#0284C7',
+                  'line-width': 5.5,
+                  'line-dasharray': [2, 1.4],
+                }}
+              />
+              <Layer
+                id="route-connector"
+                type="line"
+                filter={['==', ['get', 'isConnector'], true]}
+                layout={{
+                  'line-cap': 'round',
+                  'line-join': 'round',
+                }}
+                paint={{
+                  'line-color': '#475569',
+                  'line-width': 3.2,
+                  'line-dasharray': [1.4, 1.8],
+                }}
+              />
+            </GeoJSONSource>
+          )}
+
+          {/* 4. Native GPU Endpoint Circles for Origin (A) & Destination (B) */}
+          {endpointsGeoJson && (
+            <GeoJSONSource id="route-endpoints-source" data={endpointsGeoJson}>
+              <Layer
+                id="route-endpoints-halo"
+                type="circle"
+                paint={{
+                  'circle-radius': 12,
+                  'circle-color': '#FFFFFF',
+                  'circle-opacity': 0.95,
+                }}
+              />
+              <Layer
+                id="route-endpoints-core"
+                type="circle"
+                paint={{
+                  'circle-radius': 8.5,
+                  'circle-color': [
+                    'case',
+                    ['==', ['get', 'role'], 'ORIGIN'],
+                    '#15803D',
+                    '#DC2626',
+                  ] as any,
+                }}
+              />
+            </GeoJSONSource>
+          )}
+
+          {/* 5. Memoized Interactive Verified Building Markers */}
+          {buildings.map((b) => {
+            const isOrigin =
+              directionsOpen &&
+              originPoint?.source === 'BUILDING' &&
+              originPoint.entityId === b.building_id;
+            const isDest =
+              directionsOpen &&
+              destinationPoint?.source === 'BUILDING' &&
+              destinationPoint.entityId === b.building_id;
+            const isSelected = b.building_id === selectedBuildingId || isOrigin || isDest;
+
+            return (
+              <BuildingMarkerItem
+                key={`building-marker-${b.building_id}`}
+                building={b}
+                isOrigin={Boolean(isOrigin)}
+                isDest={Boolean(isDest)}
+                isSelected={Boolean(isSelected)}
+                isNavigating={isNavigating}
+                onSelect={handleBuildingSelect}
+              />
+            );
+          })}
+
+          {/* 6. Memoized Interactive Facility POI Markers */}
+          {facilities.slice(0, 24).map((f) => {
+            const isOrigin =
+              directionsOpen &&
+              originPoint?.source === 'FACILITY' &&
+              originPoint.entityId === f.facility_id;
+            const isDest =
+              directionsOpen &&
+              destinationPoint?.source === 'FACILITY' &&
+              destinationPoint.entityId === f.facility_id;
+            const isSelected = f.facility_id === selectedFacilityId || isOrigin || isDest;
+
+            return (
+              <FacilityMarkerItem
+                key={`facility-marker-${f.facility_id}`}
+                facility={f}
+                isOrigin={Boolean(isOrigin)}
+                isDest={Boolean(isDest)}
+                isSelected={Boolean(isSelected)}
+                isNavigating={isNavigating}
+                onSelect={handleFacilitySelect}
+              />
+            );
+          })}
+
+          {/* 7. Custom Map-Pin Origin/Destination Badges */}
+          {directionsOpen && originPoint?.source === 'MAP_PIN' && (
             <Marker
-              key={`building-marker-${b.building_id}`}
-              id={`marker-${b.building_id}`}
-              lngLat={[b.longitude, b.latitude]}
+              id="custom-origin-pin"
+              lngLat={[originPoint.lng, originPoint.lat]}
               anchor="center"
-              onPress={() => triggerOnce(() => handleBuildingSelect(b))}
             >
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => triggerOnce(() => handleBuildingSelect(b))}
-                style={[styles.markerContainer, isSelected && styles.markerContainerSelected]}
-              >
-                <View
-                  style={[
-                    styles.markerPin,
-                    isOrigin
-                      ? styles.markerPinOrigin
-                      : isDest || b.building_id === selectedBuildingId
-                      ? styles.markerPinSelected
-                      : styles.markerPinDefault,
-                  ]}
-                >
-                  {isOrigin ? (
-                    <Text style={styles.endpointPinLetter}>A</Text>
-                  ) : isDest ? (
-                    <Text style={styles.endpointPinLetter}>B</Text>
-                  ) : (
-                    <Ionicons
-                      name={isSelected ? 'business' : 'location'}
-                      size={isSelected ? 14 : 12}
-                      color="#FFFFFF"
-                    />
-                  )}
-                </View>
-                <View
-                  style={[
-                    styles.labelTag,
-                    isOrigin
-                      ? styles.labelTagOrigin
-                      : isDest || b.building_id === selectedBuildingId
-                      ? styles.labelTagSelected
-                      : null,
-                  ]}
-                >
-                  <Text
-                    style={[styles.labelText, isSelected && styles.labelTextSelected]}
-                    numberOfLines={1}
-                  >
-                    {b.building_code}
-                  </Text>
-                </View>
-              </TouchableOpacity>
+              <View pointerEvents="none" style={[styles.endpointBadge, { backgroundColor: '#15803D' }]}>
+                <Text style={styles.endpointBadgeText}>A</Text>
+              </View>
             </Marker>
-          );
-        })}
-
-        {/* 6. Interactive Facility POI Markers */}
-        {facilities.slice(0, 35).map((f) => {
-          if (!f.latitude || !f.longitude) return null;
-          const isOrigin =
-            directionsOpen &&
-            originPoint?.source === 'FACILITY' &&
-            originPoint.entityId === f.facility_id;
-          const isDest =
-            directionsOpen &&
-            destinationPoint?.source === 'FACILITY' &&
-            destinationPoint.entityId === f.facility_id;
-          const isSelected = f.facility_id === selectedFacilityId || isOrigin || isDest;
-
-          return (
+          )}
+          {directionsOpen && destinationPoint?.source === 'MAP_PIN' && (
             <Marker
-              key={`facility-marker-${f.facility_id}`}
-              id={`fac-${f.facility_id}`}
-              lngLat={[f.longitude, f.latitude]}
+              id="custom-dest-pin"
+              lngLat={[destinationPoint.lng, destinationPoint.lat]}
               anchor="center"
-              onPress={() => triggerOnce(() => handleFacilitySelect(f))}
             >
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => triggerOnce(() => handleFacilitySelect(f))}
-                style={styles.facilityHitbox}
-              >
-                <View
-                  style={[
-                    styles.facilityDot,
-                    isSelected && styles.facilityDotSelected,
-                    {
-                      backgroundColor: isOrigin
-                        ? '#15803D'
-                        : isDest
-                        ? '#DC2626'
-                        : getFacilityColor(f.category),
-                    },
-                  ]}
-                >
-                  {isOrigin ? (
-                    <Text style={styles.endpointPinLetter}>A</Text>
-                  ) : isDest ? (
-                    <Text style={styles.endpointPinLetter}>B</Text>
-                  ) : (
-                    <Ionicons name={getFacilityIcon(f.category)} size={12} color="#FFFFFF" />
-                  )}
-                </View>
-              </TouchableOpacity>
+              <View pointerEvents="none" style={[styles.endpointBadge, { backgroundColor: '#DC2626' }]}>
+                <Text style={styles.endpointBadgeText}>B</Text>
+              </View>
             </Marker>
-          );
-        })}
+          )}
 
-        {/* 7. Custom Map-Pin Origin/Destination Badges (when user tapped an arbitrary spot on map) */}
-        {directionsOpen && originPoint?.source === 'MAP_PIN' && (
-          <Marker
-            id="custom-origin-pin"
-            lngLat={[originPoint.lng, originPoint.lat]}
-            anchor="center"
-          >
-            <View pointerEvents="none" style={[styles.endpointBadge, { backgroundColor: '#15803D' }]}>
-              <Text style={styles.endpointBadgeText}>A</Text>
-            </View>
-          </Marker>
-        )}
-        {directionsOpen && destinationPoint?.source === 'MAP_PIN' && (
-          <Marker
-            id="custom-dest-pin"
-            lngLat={[destinationPoint.lng, destinationPoint.lat]}
-            anchor="center"
-          >
-            <View pointerEvents="none" style={[styles.endpointBadge, { backgroundColor: '#DC2626' }]}>
-              <Text style={styles.endpointBadgeText}>B</Text>
-            </View>
-          </Marker>
-        )}
+          {/* 8. Live User GPS Position Dot */}
+          {userCoords && (
+            <Marker id="user-gps-pin" lngLat={[userCoords.lng, userCoords.lat]} anchor="center">
+              <View pointerEvents="none" style={styles.gpsHalo}>
+                <View style={styles.gpsDot} />
+              </View>
+            </Marker>
+          )}
+        </Map>
 
-        {/* 8. Live User GPS Position Dot */}
-        {userCoords && (
-          <Marker id="user-gps-pin" lngLat={[userCoords.lng, userCoords.lat]} anchor="center">
-            <View pointerEvents="none" style={styles.gpsHalo}>
-              <View style={styles.gpsDot} />
-            </View>
-          </Marker>
-        )}
-      </Map>
-
-      {/* Floating Map Controls (Right Side — Clear of Top Header & Bottom Sheet) */}
-      <View
-        style={[
-          styles.floatingControls,
-          directionsOpen && { top: 215 },
-        ]}
-        pointerEvents="box-none"
-      >
-        <TouchableOpacity
-          style={styles.fabBtn}
-          onPress={() => handleZoomBy(0.75)}
-          activeOpacity={0.8}
-          accessibilityLabel="Zoom in on campus map"
+        {/* Clean Minimal Floating Map Controls (Recenter/Follow + My Location + Reset Campus) */}
+        <View
+          style={[
+            styles.floatingControls,
+            directionsOpen && !isNavigating && { top: 195 },
+            isNavigating && { top: 140 },
+          ]}
+          pointerEvents="box-none"
         >
-          <Ionicons name="add" size={22} color={Colors.primary} />
-        </TouchableOpacity>
+          {isNavigating && !followUser && onRecenterFollow && (
+            <TouchableOpacity
+              style={[styles.recenterPillBtn]}
+              onPress={onRecenterFollow}
+              activeOpacity={0.85}
+              accessibilityLabel="Recenter map and follow my GPS position"
+            >
+              <Ionicons name="navigate" size={16} color="#FFFFFF" />
+              <Text style={styles.recenterPillText}>Re-center</Text>
+            </TouchableOpacity>
+          )}
 
-        <TouchableOpacity
-          style={styles.fabBtn}
-          onPress={() => handleZoomBy(-0.75)}
-          activeOpacity={0.8}
-          accessibilityLabel="Zoom out on campus map"
-        >
-          <Ionicons name="remove" size={22} color={Colors.primary} />
-        </TouchableOpacity>
+          {onLocateUser && (
+            <TouchableOpacity
+              style={styles.fabBtn}
+              onPress={onLocateUser}
+              activeOpacity={0.8}
+              accessibilityLabel="Use my live GPS location"
+            >
+              <Ionicons name="locate" size={20} color={Colors.primary} />
+            </TouchableOpacity>
+          )}
 
-        <TouchableOpacity
-          style={styles.fabBtn}
-          onPress={handleReset}
-          activeOpacity={0.8}
-          accessibilityLabel="Reset campus map view"
-        >
-          <Ionicons name="compass-outline" size={21} color={Colors.primary} />
-        </TouchableOpacity>
-
-        {onLocateUser && (
           <TouchableOpacity
             style={styles.fabBtn}
-            onPress={onLocateUser}
+            onPress={handleReset}
             activeOpacity={0.8}
-            accessibilityLabel="Use my live GPS location"
+            accessibilityLabel="Reset campus map view"
           >
-            <Ionicons name="locate" size={20} color={Colors.primary} />
+            <Ionicons name="compass-outline" size={21} color={Colors.primary} />
           </TouchableOpacity>
-        )}
+        </View>
 
-        {isNavigating && !followUser && onRecenterFollow && (
-          <TouchableOpacity
-            style={[styles.fabBtn, { backgroundColor: '#0F766E', borderColor: '#0F766E' }]}
-            onPress={onRecenterFollow}
-            activeOpacity={0.85}
-            accessibilityLabel="Recenter map and follow my GPS position"
-          >
-            <Ionicons name="navigate" size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-        )}
-
-        {!directionsOpen && onToggleTravelMode && (
-          <TouchableOpacity
-            style={[
-              styles.fabBtn,
-              travelMode === 'VEHICLE' ? styles.fabBtnActiveDrive : styles.fabBtnActiveWalk,
-            ]}
-            onPress={onToggleTravelMode}
-            activeOpacity={0.8}
-            accessibilityLabel={`Switch travel mode, currently ${travelMode}`}
-          >
-            <Ionicons
-              name={travelMode === 'VEHICLE' ? 'car' : 'walk'}
-              size={20}
-              color="#FFFFFF"
-            />
-          </TouchableOpacity>
+        {/* Subtle Attribution Pill when no bottom card is open */}
+        {!hasBottomOverlay && (
+          <View style={styles.attributionPill} pointerEvents="none">
+            <View style={styles.greenPulse} />
+            <Text style={styles.attributionText}>RVCE Verified GIS</Text>
+          </View>
         )}
       </View>
-
-      {/* OpenStreetMap Attribution & Verified Baseline Pill */}
-      {!hasBottomOverlay && (
-        <View style={styles.attributionPill} pointerEvents="none">
-          <View style={styles.greenPulse} />
-          <Text style={styles.attributionText}>RVCE Verified GIS • © OpenStreetMap</Text>
-        </View>
-      )}
-    </View>
-  );
-};
+    );
+  }
+);
 
 export function getFacilityColor(category: string): string {
   switch (category) {
@@ -949,24 +987,20 @@ const styles = StyleSheet.create({
   markerContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
-    paddingVertical: 3,
+    paddingHorizontal: 3,
+    paddingVertical: 2,
   },
   markerContainerSelected: {
     transform: [{ scale: 1.12 }],
     zIndex: 999,
   },
   markerPin: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.22,
-    shadowRadius: 3,
-    elevation: 4,
+    elevation: 3,
   },
   markerPinDefault: {
     backgroundColor: Colors.primary,
@@ -996,14 +1030,13 @@ const styles = StyleSheet.create({
   },
   labelTag: {
     backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    paddingHorizontal: 5.5,
-    paddingVertical: 1.5,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
     borderRadius: 4,
-    marginTop: 2,
+    marginTop: 1.5,
     borderWidth: 0.8,
     borderColor: '#CBD5E1',
-    maxWidth: 100,
-    elevation: 2,
+    maxWidth: 92,
   },
   labelTagOrigin: {
     backgroundColor: '#15803D',
@@ -1014,7 +1047,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.primary,
   },
   labelText: {
-    fontSize: 9.5,
+    fontSize: 9,
     fontWeight: '800',
     color: Colors.textPrimary,
   },
@@ -1022,22 +1055,22 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   facilityHitbox: {
-    padding: 6,
+    padding: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   facilityDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
-    elevation: 3,
+    elevation: 2,
   },
   facilityDotSelected: {
-    transform: [{ scale: 1.22 }],
+    transform: [{ scale: 1.2 }],
     borderWidth: 2,
     borderColor: '#FDE047',
     zIndex: 998,
@@ -1058,50 +1091,54 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   gpsHalo: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(37, 99, 235, 0.22)',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(37, 99, 235, 0.24)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   gpsDot: {
-    width: 13,
-    height: 13,
+    width: 14,
+    height: 14,
     borderRadius: 7,
     backgroundColor: '#2563EB',
-    borderWidth: 2,
+    borderWidth: 2.5,
     borderColor: '#FFFFFF',
   },
   floatingControls: {
     position: 'absolute',
     right: Spacing.md,
-    top: 144,
+    top: 132,
+    alignItems: 'flex-end',
     gap: 8,
     zIndex: 8,
+  },
+  recenterPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#0F766E',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: Radius.full,
+    elevation: 5,
+  },
+  recenterPillText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   fabBtn: {
     width: 42,
     height: 42,
     borderRadius: Radius.full,
-    backgroundColor: Colors.card,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.14,
-    shadowRadius: 4,
     elevation: 4,
     borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  fabBtnActiveWalk: {
-    backgroundColor: '#DC2626',
-    borderColor: '#DC2626',
-  },
-  fabBtnActiveDrive: {
-    backgroundColor: '#1D4ED8',
-    borderColor: '#1D4ED8',
+    borderColor: '#E2E8F0',
   },
   attributionPill: {
     position: 'absolute',
