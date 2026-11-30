@@ -35,7 +35,7 @@ export function AdaptiveSurface({
           style,
         ]}
       >
-        <BlurView intensity={intensity} tint="light" style={StyleSheet.absoluteFill} />
+        <BlurView intensity={intensity} tint="dark" style={StyleSheet.absoluteFill} />
         {children}
       </View>
     );

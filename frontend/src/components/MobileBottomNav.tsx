@@ -28,9 +28,9 @@ export function MobileBottomNav({ onOpenSettings }: MobileBottomNavProps) {
   const navItems = [
     { to: '/', label: 'Home', icon: Home, end: true },
     { to: '/map', label: 'Map', icon: Compass, end: false },
+    { to: '/buildings', label: 'Indoors', icon: Layers, end: false },
     { to: '/directory', label: 'Faculty', icon: Users, end: false },
-    { to: '/buildings', label: 'Buildings', icon: Layers, end: false },
-    { to: '/visitor-registration', label: 'Pass', icon: ShieldCheck, end: false },
+    { to: '/facilities', label: 'Facilities', icon: ShieldCheck, end: false },
   ];
 
   return (

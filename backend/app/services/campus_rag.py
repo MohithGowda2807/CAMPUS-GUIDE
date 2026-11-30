@@ -47,6 +47,69 @@ _QUERY_STOP_WORDS = {
 }
 
 
+_OFF_TOPIC_PATTERNS = re.compile(
+    r"\b(joke|poem|story|song|lyrics|movie|actor|actress|cricket|ipl|football|world\s*cup|"
+    r"weather|temperature|rain\s+today|capital\s+of|president\s+of|prime\s+minister|election|"
+    r"recipe|how\s+to\s+cook|pasta|biryani|pizza|burger|stock\s+market|bitcoin|crypto|"
+    r"write\s+a\s+code|python\s+program|java\s+code|leetcode|meaning\s+of\s+life|"
+    r"who\s+won\s+the|horoscope|astrology|girlfriend|boyfriend|marry\s+me|what\s+is\s+\d+\s*[\+\-\*\/])\b",
+    flags=re.I,
+)
+
+_GREETING_PATTERNS = re.compile(
+    r"^\s*(hi|hello|hey|good\s+morning|good\s+afternoon|good\s+evening|who\s+are\s+you|what\s+can\s+you\s+do|help)\s*[!?.]*\s*$",
+    flags=re.I,
+)
+
+_CAMPUS_INTENT_KEYWORDS = {
+    "rvce", "campus", "building", "block", "department", "dept", "floor", "ground",
+    "first", "second", "third", "room", "cabin", "lab", "laboratory", "workshop",
+    "seminar", "hall", "auditorium", "library", "canteen", "cafeteria", "mingos",
+    "food", "atm", "bank", "clinic", "medical", "health", "hospital", "hostel",
+    "gate", "metro", "parking", "restroom", "toilet", "washroom", "lift", "elevator",
+    "ramp", "wheelchair", "accessible", "hod", "dean", "principal", "professor",
+    "prof", "dr", "faculty", "staff", "teacher", "sir", "mam", "maam", "counselor",
+    "counselling", "route", "walk", "navigate", "direction", "directions", "distance",
+    "eee", "cse", "ece", "me", "ise", "aiml", "bt", "ch", "cv", "iem", "ase", "ete", "mca", "admin",
+}
+
+DEFAULT_SAFE_FALLBACK_ANSWER = (
+    "I am the official **RVCE Campus Navigation & Directory Assistant**. That question appears to be "
+    "unrelated to R. V. College of Engineering campus services (or did not match any verified building, "
+    "laboratory, amenity, or faculty record).\n\n"
+    "You can ask me about:\n"
+    "• **Faculty Cabins & Availability** — *\"Where is Dr. S. G. Srivani?\"* or *\"Who sits in EEE-104?\"*\n"
+    "• **Department Indoor Floors & Labs** — *\"Show EEE First Floor rooms\"* or *\"Where is ABB Micro Grid Lab?\"*\n"
+    "• **Turn-by-Turn Campus Routes** — *\"How do I walk from Main Gate to CSE Block?\"*\n"
+    "• **Campus Facilities** — *\"Where is the 24x7 Medical Clinic, Cafeteria, or ATM?\"*"
+)
+
+
+def _is_gibberish_or_off_topic(query_str: str) -> str | None:
+    """Returns 'GREETING', 'IRRELEVANT', or None if the query should be evaluated against the campus index."""
+    cleaned = query_str.strip()
+    if len(cleaned) < 2:
+        return "IRRELEVANT"
+    if _GREETING_PATTERNS.match(cleaned):
+        return "GREETING"
+    if _OFF_TOPIC_PATTERNS.search(cleaned):
+        return "IRRELEVANT"
+
+    alpha_only = re.sub(r"[^a-zA-Z]", "", cleaned).lower()
+    if len(alpha_only) < 2:
+        return "IRRELEVANT"
+
+    # Vowel ratio check for keyboard smashes like "asdfghjkl", "qwrtypsdf", "zxcvbnm"
+    vowels = sum(1 for c in alpha_only if c in "aeiou")
+    if len(alpha_only) >= 5 and vowels == 0:
+        return "IRRELEVANT"
+    if len(alpha_only) >= 8 and (vowels / len(alpha_only)) < 0.13:
+        return "IRRELEVANT"
+    if re.search(r"([a-z])\1{3,}", alpha_only):
+        return "IRRELEVANT"
+    return None
+
+
 def _extract_entity_focus(query_str: str) -> str:
     cleaned = re.sub(r"[^a-z0-9\s\-]", " ", query_str.lower())
     words = [w for w in cleaned.split() if w not in _QUERY_STOP_WORDS and len(w) > 1]
@@ -429,8 +492,11 @@ class CampusRagIndex:
         results: list[tuple[KnowledgeDoc, float]] = []
         for idx in top_indices:
             sc = float(combined[idx])
-            if sc <= 0.01:
-                break
+            # Strict confidence gate: require either a real lexical/word match or strong entity fuzzy match (>= 0.68)
+            has_lexical = (bm25_scores[idx] > 0.5) or (word_scores[idx] > 0.15)
+            has_strong_fuzzy = fuzzy_scores[idx] >= 0.68
+            if sc < 0.44 or (not has_lexical and not has_strong_fuzzy):
+                continue
             results.append((self.docs[int(idx)], sc))
             if len(results) >= top_k:
                 break
@@ -513,6 +579,39 @@ async def answer_campus_query(
     idx = get_or_build_rag_index(conn)
     q_raw = query.strip()
     q_lower = q_raw.lower()
+
+    # 0. Guardrail against greetings, gibberish, keyboard smashes, and off-topic non-campus questions
+    guard_flag = _is_gibberish_or_off_topic(q_raw)
+    if guard_flag == "GREETING":
+        return {
+            "query": q_raw,
+            "answer": (
+                "Hello! I am the **RVCE Campus Navigation & Hybrid RAG Assistant**. Ask me where any professor sits, "
+                "explore multi-floor indoor department rooms (Ground, 1st & 2nd Floors), locate cafeterias/ATMs/clinics, "
+                "or request step-by-step walking & vehicle directions across campus."
+            ),
+            "cards": [],
+            "suggestions": [
+                "Who sits in EEE-104?",
+                "Where is Dr. S. G. Srivani's cabin?",
+                "How do I walk from Main Gate to CSE Block?",
+            ],
+            "context_topic": "",
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+        }
+    if guard_flag == "IRRELEVANT":
+        return {
+            "query": q_raw,
+            "answer": DEFAULT_SAFE_FALLBACK_ANSWER,
+            "cards": [],
+            "suggestions": [
+                "Who sits in EEE-104?",
+                "Where is ABB Micro Grid Lab?",
+                "How do I walk from Main Gate to EEE Block?",
+            ],
+            "context_topic": "",
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+        }
 
     # 1. Context Resolution from Conversation History
     effective_query = q_raw
@@ -757,9 +856,7 @@ async def answer_campus_query(
     if not retrieved:
         return {
             "query": q_raw,
-            "answer": (
-                "I couldn't find an exact match for that query. You can ask me about any **RVCE professor** (e.g., *Dr. Sushmita Sarkar*, *Dr. C. Suresha*, *Dr. P. Nagaraju*), **cabin or lab** (e.g., *EEE-104*, *EEE-201*, *ABB Micro Grid Lab*), **campus amenity** (*cafeteria, ATM, medical clinic*), or **walking directions** between any two places on campus."
-            ),
+            "answer": DEFAULT_SAFE_FALLBACK_ANSWER,
             "cards": [],
             "suggestions": [
                 "Who sits in EEE-104?",

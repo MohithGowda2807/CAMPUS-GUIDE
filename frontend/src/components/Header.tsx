@@ -26,10 +26,9 @@ interface HeaderProps {
 const NAV_ITEMS = [
   { to: '/', label: 'Home', end: true },
   { to: '/map', label: 'Campus Map', end: false },
-  { to: '/buildings', label: 'Buildings & Floors', end: false },
+  { to: '/buildings', label: 'Indoor Navigation', end: false },
   { to: '/directory', label: 'Directory', end: false },
   { to: '/facilities', label: 'Facilities', end: false },
-  { to: '/visitor-registration', label: 'Visitor Services', end: false },
 ];
 
 export function Header({ compact = false }: HeaderProps) {
@@ -102,7 +101,7 @@ export function Header({ compact = false }: HeaderProps) {
                 RV College of Engineering<sup className="text-xs font-semibold">®</sup>
               </div>
               <div className="text-xs sm:text-[13px] font-medium text-[#64748B] truncate">
-                Campus Navigation &amp; Visitor Management
+                Campus Navigation &amp; Indoor GIS Directory
               </div>
             </div>
           </Link>

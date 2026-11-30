@@ -6,21 +6,18 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { KeyboardSafeScrollView } from '../../src/components/KeyboardSafeScrollView';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
+import * as Haptics from 'expo-haptics';
 import { useCampusData } from '../../src/context/CampusDataContext';
 import { useTheme } from '../../src/context/ThemeContext';
-import { campusApi } from '../../src/services/api';
 import { getFacilityIcon } from '../../src/components/NativeCampusMap';
-import { Colors } from '../../src/theme/colors';
-import { Radius, Spacing } from '../../src/theme/spacing';
-import type { FacilityItem, FacultyMember, VisitPassReceipt } from '../../src/types/campus';
+import { IndoorFloorModal } from '../../src/components/IndoorFloorModal';
+import { Radius } from '../../src/theme/spacing';
+import type { Building, FacilityItem } from '../../src/types/campus';
 
 const FACILITY_FILTERS = [
   { key: 'ALL', label: 'All' },
@@ -33,61 +30,80 @@ const FACILITY_FILTERS = [
   { key: 'ADMIN_SERVICE', label: 'Admin' },
 ];
 
+const BUILDING_TILE_FILTERS = [
+  { key: 'ALL', label: 'All Buildings' },
+  { key: 'ACADEMIC_BLOCK', label: 'Departments' },
+  { key: 'LABORATORY_COMPLEX', label: 'Labs & R&D' },
+  { key: 'ADMIN_LIB', label: 'Admin & Library' },
+  { key: 'HOSTEL_AMENITY', label: 'Hostels & Halls' },
+];
+
+function getBuildingTileIcon(b: Building): keyof typeof Ionicons.glyphMap {
+  if (b.building_code === 'EEE') return 'flash-outline';
+  if (b.building_code === 'CSE' || b.building_code === 'ISE' || b.building_code === 'AIML')
+    return 'terminal-outline';
+  if (b.building_code === 'ECE' || b.building_code === 'ETE') return 'hardware-chip-outline';
+  if (b.building_type === 'LIBRARY') return 'library-outline';
+  if (b.building_type === 'ADMINISTRATION') return 'shield-checkmark-outline';
+  if (b.building_type === 'HOSTEL') return 'bed-outline';
+  if (b.building_type === 'LABORATORY_COMPLEX') return 'flask-outline';
+  if (b.building_type === 'AUDITORIUM') return 'megaphone-outline';
+  return 'business-outline';
+}
+
 export default function ServicesScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string }>();
-  const { facilities, buildings, faculty, selectFacility } = useCampusData();
+  const params = useLocalSearchParams<{ tab?: string; cat?: string }>();
+  const { facilities, buildings, selectFacility, selectBuilding } = useCampusData();
   const { isGlass, theme } = useTheme();
 
-  const [activeTab, setActiveTab] = useState<'AMENITIES' | 'VISITOR_PASS'>('AMENITIES');
+  const [activeTab, setActiveTab] = useState<'INDOOR_BUILDINGS' | 'AMENITIES'>('INDOOR_BUILDINGS');
   const [facCategory, setFacCategory] = useState('ALL');
+  const [bldgFilter, setBldgFilter] = useState('ALL');
+  const [bldgSearch, setBldgSearch] = useState('');
+  const [selectedIndoorBuilding, setSelectedIndoorBuilding] = useState<Building | null>(null);
 
   useEffect(() => {
-    if (params.tab === 'VISITOR_PASS') {
-      setActiveTab('VISITOR_PASS');
-    } else if (params.tab === 'AMENITIES') {
+    if (params.tab === 'AMENITIES') {
       setActiveTab('AMENITIES');
+    } else if (params.tab === 'INDOOR_BUILDINGS') {
+      setActiveTab('INDOOR_BUILDINGS');
     }
-  }, [params.tab]);
+    if (params.cat) {
+      setFacCategory(params.cat);
+    }
+  }, [params.tab, params.cat]);
 
-  // Visitor Pass form state
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [org, setOrg] = useState('');
-  const [purpose, setPurpose] = useState('');
-  const [selectedBldgId, setSelectedBldgId] = useState<number>(
-    buildings.find((b) => b.building_code === 'CSE')?.building_id ||
-      buildings.find((b) => b.building_code === 'ADMIN')?.building_id ||
-      buildings[1]?.building_id ||
-      3
-  );
-  const [visitType, setVisitType] = useState<'GENERAL' | 'FACULTY'>('GENERAL');
-  const [selectedHostFaculty, setSelectedHostFaculty] = useState<FacultyMember | null>(null);
-  const [facultyQuery, setFacultyQuery] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [passReceipt, setPassReceipt] = useState<VisitPassReceipt | null>(null);
+  const filteredBuildings = useMemo(() => {
+    const q = bldgSearch.trim().toLowerCase();
+    return buildings.filter((b) => {
+      if (b.building_code === 'GATE-MAIN') return false;
+      if (bldgFilter === 'ACADEMIC_BLOCK' && b.building_type !== 'ACADEMIC_BLOCK') return false;
+      if (bldgFilter === 'LABORATORY_COMPLEX' && b.building_type !== 'LABORATORY_COMPLEX')
+        return false;
+      if (
+        bldgFilter === 'ADMIN_LIB' &&
+        b.building_type !== 'ADMINISTRATION' &&
+        b.building_type !== 'LIBRARY'
+      )
+        return false;
+      if (
+        bldgFilter === 'HOSTEL_AMENITY' &&
+        b.building_type !== 'HOSTEL' &&
+        b.building_type !== 'AUDITORIUM' &&
+        b.building_type !== 'AMENITIES'
+      )
+        return false;
 
-  const matchingHostFaculty = useMemo(() => {
-    const q = facultyQuery.trim().toLowerCase();
-    // Put demo-linked faculty (Dr. Shanta Ranga Swamy #39, Dr. Ramakanth Kumar P #40, EEE HoD #181) at top when query is empty
-    const priorityIds = new Set([39, 40, 181, 169, 174, 175, 172]);
-    const baseList = q
-      ? faculty.filter(
-          (f) =>
-            f.display_name.toLowerCase().includes(q) ||
-            f.dept_code.toLowerCase().includes(q) ||
-            f.designation.toLowerCase().includes(q) ||
-            (f.office_room_number && f.office_room_number.toLowerCase().includes(q)) ||
-            String(f.staff_id) === q
-        )
-      : [
-          ...faculty.filter((f) => priorityIds.has(f.staff_id)),
-          ...faculty.filter((f) => !priorityIds.has(f.staff_id)).slice(0, 15),
-        ];
-    return baseList.slice(0, 18);
-  }, [faculty, facultyQuery]);
+      if (!q) return true;
+      return (
+        b.building_name.toLowerCase().includes(q) ||
+        b.building_code.toLowerCase().includes(q) ||
+        b.building_type.toLowerCase().includes(q) ||
+        (b.description && b.description.toLowerCase().includes(q))
+      );
+    });
+  }, [buildings, bldgFilter, bldgSearch]);
 
   const filteredFacilities = useMemo(() => {
     if (facCategory === 'ALL') return facilities;
@@ -97,68 +113,6 @@ export default function ServicesScreen() {
   const handleFacilitySelect = (f: FacilityItem) => {
     selectFacility(f);
     router.push('/(tabs)/map');
-  };
-
-  const handlePassSubmit = async () => {
-    if (submitting) return;
-    setFormError(null);
-
-    if (fullName.trim().length < 2) {
-      setFormError('Please enter your full name (at least 2 characters).');
-      return;
-    }
-    if (!/^[0-9+\-\s()]{7,20}$/.test(phone.trim())) {
-      setFormError('Please enter a valid 10-digit mobile number.');
-      return;
-    }
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setFormError('Please enter a valid email address or leave it blank.');
-      return;
-    }
-    if (visitType === 'FACULTY' && !selectedHostFaculty) {
-      setFormError('Please select the Faculty member you are visiting, or switch to General Campus Visit.');
-      return;
-    }
-    if (purpose.trim().length < 3) {
-      setFormError('Please briefly state your purpose of visit.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const hostStaffId =
-        visitType === 'FACULTY' && selectedHostFaculty ? selectedHostFaculty.staff_id : null;
-      const destRoomId =
-        visitType === 'FACULTY' && selectedHostFaculty?.office_room_id
-          ? selectedHostFaculty.office_room_id
-          : null;
-      const destBldgId =
-        visitType === 'FACULTY' && selectedHostFaculty?.building_id
-          ? selectedHostFaculty.building_id
-          : selectedBldgId;
-
-      const res = await campusApi.preRegisterVisitor({
-        full_name: fullName.trim(),
-        contact_phone: phone.trim(),
-        contact_email: email.trim() || null,
-        organization: org.trim() || 'Campus Visitor',
-        destination_building_id: destBldgId,
-        destination_room_id: destRoomId,
-        host_staff_id: hostStaffId,
-        requires_host_approval: Boolean(hostStaffId),
-        purpose: purpose.trim(),
-        gate_name: 'Main Mysuru Road Gate',
-      });
-      setPassReceipt(res);
-    } catch (err: unknown) {
-      const detail =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Visitor registration requires an active connection to the RVCE server. Please proceed to the Main Gate Security Desk.';
-      setFormError(detail);
-    } finally {
-      setSubmitting(false);
-    }
   };
 
   return (
@@ -177,99 +131,269 @@ export default function ServicesScreen() {
             },
           ]}
         >
-          {isGlass && <BlurView intensity={60} tint="light" style={StyleSheet.absoluteFill} />}
+          {isGlass && <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />}
           <Text style={[styles.title, { color: theme.colors.textPrimary }]}>
-            Campus Services
+            Indoor & Campus Services
           </Text>
           <Text style={[styles.subtitle, { color: theme.colors.textSecondary }]}>
-            Facilities, Cafeterias, Clinic & Visitor Gate Passes
+            Select any building box tile to view its department floors, labs & cabins
           </Text>
 
-          {/* Segmented Tab Switcher */}
-          <View style={styles.tabSwitcher}>
+          {/* Segmented Tab Switcher (Indoor Building Tiles vs Facilities) */}
+          <View
+            style={[
+              styles.tabSwitcher,
+              {
+                backgroundColor: theme.colors.surfaceMuted,
+                borderColor: theme.colors.borderSubtle,
+              },
+            ]}
+          >
             <TouchableOpacity
-              style={[styles.tabBtn, activeTab === 'AMENITIES' && styles.tabBtnActive]}
+              style={[
+                styles.tabBtn,
+                activeTab === 'INDOOR_BUILDINGS' && { backgroundColor: theme.colors.primary },
+              ]}
+              onPress={() => setActiveTab('INDOOR_BUILDINGS')}
+            >
+              <Ionicons
+                name="grid"
+                size={15}
+                color={activeTab === 'INDOOR_BUILDINGS' ? '#FFFFFF' : theme.colors.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.tabText,
+                  {
+                    color:
+                      activeTab === 'INDOOR_BUILDINGS' ? '#FFFFFF' : theme.colors.textSecondary,
+                  },
+                ]}
+              >
+                Indoor Building Tiles ({buildings.length})
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.tabBtn,
+                activeTab === 'AMENITIES' && { backgroundColor: theme.colors.primary },
+              ]}
               onPress={() => setActiveTab('AMENITIES')}
             >
               <Ionicons
                 name="compass"
                 size={15}
-                color={activeTab === 'AMENITIES' ? Colors.textInverse : Colors.textSecondary}
+                color={activeTab === 'AMENITIES' ? '#FFFFFF' : theme.colors.textSecondary}
               />
               <Text
-                style={[styles.tabText, activeTab === 'AMENITIES' && styles.tabTextActive]}
+                style={[
+                  styles.tabText,
+                  {
+                    color: activeTab === 'AMENITIES' ? '#FFFFFF' : theme.colors.textSecondary,
+                  },
+                ]}
               >
                 Facilities ({facilities.length})
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabBtn, activeTab === 'VISITOR_PASS' && styles.tabBtnActive]}
-              onPress={() => setActiveTab('VISITOR_PASS')}
-            >
-              <Ionicons
-                name="shield-checkmark"
-                size={15}
-                color={activeTab === 'VISITOR_PASS' ? Colors.textInverse : Colors.textSecondary}
-              />
-              <Text
-                style={[styles.tabText, activeTab === 'VISITOR_PASS' && styles.tabTextActive]}
-              >
-                Visitor Pass
               </Text>
             </TouchableOpacity>
           </View>
         </View>
 
-        <KeyboardSafeScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.content}
-        >
-          {activeTab === 'AMENITIES' ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+          {activeTab === 'INDOOR_BUILDINGS' ? (
+            <>
+              {/* Search Bar for Building Tiles */}
+              <View
+                style={[
+                  styles.bldgSearchBox,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.borderSubtle,
+                  },
+                ]}
+              >
+                <Ionicons name="search" size={17} color={theme.colors.primary} />
+                <TextInput
+                  style={[styles.bldgSearchInput, { color: theme.colors.textPrimary }]}
+                  value={bldgSearch}
+                  onChangeText={setBldgSearch}
+                  placeholder="Filter building tiles (EEE, CSE, ECE, Admin, Library...)"
+                  placeholderTextColor={theme.colors.textMuted}
+                />
+                {bldgSearch.length > 0 && (
+                  <TouchableOpacity onPress={() => setBldgSearch('')}>
+                    <Ionicons name="close-circle" size={17} color={theme.colors.textMuted} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Category Chips */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.catFilterRow}
+              >
+                {BUILDING_TILE_FILTERS.map((cat) => {
+                  const active = bldgFilter === cat.key;
+                  return (
+                    <TouchableOpacity
+                      key={cat.key}
+                      style={[
+                        styles.catChip,
+                        {
+                          backgroundColor: active ? theme.colors.primary : theme.colors.surface,
+                          borderColor: active ? theme.colors.primary : theme.colors.borderSubtle,
+                        },
+                      ]}
+                      onPress={() => setBldgFilter(cat.key)}
+                    >
+                      <Text
+                        style={[
+                          styles.catChipText,
+                          { color: active ? '#FFFFFF' : theme.colors.textSecondary },
+                        ]}
+                      >
+                        {cat.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              {/* 2-COLUMN BOX-TILE GRID OF ALL CAMPUS BUILDINGS */}
+              <View style={styles.tilesGrid}>
+                {filteredBuildings.map((b) => {
+                  const isEEE = b.building_code === 'EEE';
+                  return (
+                    <TouchableOpacity
+                      key={`tile-${b.building_id}`}
+                      activeOpacity={0.85}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setSelectedIndoorBuilding(b);
+                      }}
+                      style={[
+                        styles.buildingTile,
+                        {
+                          backgroundColor: theme.colors.surface,
+                          borderColor: isEEE ? theme.colors.primary : theme.colors.borderSubtle,
+                          borderWidth: isEEE ? 1.5 : 1,
+                        },
+                        theme.shadows.card,
+                      ]}
+                    >
+                      {/* Tile Top Row: Code Badge & Floor Count Pill */}
+                      <View style={styles.tileTopRow}>
+                        <View
+                          style={[
+                            styles.tileCodeBadge,
+                            { backgroundColor: theme.colors.primarySoft },
+                          ]}
+                        >
+                          <Text style={[styles.tileCodeText, { color: theme.colors.primary }]}>
+                            {b.building_code}
+                          </Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.tileFloorPill,
+                            { backgroundColor: theme.colors.surfaceMuted },
+                          ]}
+                        >
+                          <Ionicons name="layers" size={11} color={theme.colors.textSecondary} />
+                          <Text
+                            style={[styles.tileFloorText, { color: theme.colors.textSecondary }]}
+                          >
+                            {b.total_floors}F
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Tile Icon & Title */}
+                      <View style={styles.tileCenterBody}>
+                        <View
+                          style={[
+                            styles.tileIconCircle,
+                            {
+                              backgroundColor: isEEE
+                                ? theme.colors.primary
+                                : theme.colors.surfaceMuted,
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name={getBuildingTileIcon(b)}
+                            size={20}
+                            color={isEEE ? '#FFFFFF' : theme.colors.primary}
+                          />
+                        </View>
+
+                        <Text
+                          style={[styles.tileTitle, { color: theme.colors.textPrimary }]}
+                          numberOfLines={2}
+                        >
+                          {b.building_name}
+                        </Text>
+                        <Text
+                          style={[styles.tileCategory, { color: theme.colors.textMuted }]}
+                          numberOfLines={1}
+                        >
+                          {b.building_type.replace(/_/g, ' ')}
+                        </Text>
+                      </View>
+
+                      {/* Tile Bottom Footer: Open Department Floors */}
+                      <View
+                        style={[
+                          styles.tileFooter,
+                          { borderTopColor: theme.colors.divider },
+                        ]}
+                      >
+                        <Text style={[styles.tileFooterCta, { color: theme.colors.primary }]}>
+                          {isEEE ? 'GF • 1F • 2F (37 Rooms)' : `View ${b.total_floors} Floors`}
+                        </Text>
+                        <Ionicons
+                          name="arrow-forward-circle"
+                          size={16}
+                          color={theme.colors.primary}
+                        />
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </>
+          ) : (
             <>
               {/* Prominent Emergency / 24x7 Clinic Strip */}
               <TouchableOpacity
                 activeOpacity={0.86}
                 onPress={() => {
-                  const clinic = facilities.find(
-                    (f) => f.category === 'MEDICAL_FIRST_AID'
-                  );
+                  const clinic = facilities.find((f) => f.category === 'MEDICAL_FIRST_AID');
                   if (clinic) handleFacilitySelect(clinic);
                   else router.push('/(tabs)/map');
                 }}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  backgroundColor: '#FEF2F2',
-                  borderColor: '#FECACA',
-                  borderWidth: 1,
-                  borderRadius: 14,
-                  padding: 12,
-                  marginBottom: 12,
-                  gap: 11,
-                }}
+                style={[
+                  styles.clinicBanner,
+                  {
+                    backgroundColor: theme.colors.dangerBg,
+                    borderColor: theme.colors.danger,
+                  },
+                ]}
               >
-                <View
-                  style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 11,
-                    backgroundColor: '#FEE2E2',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons name="medkit" size={19} color="#B91C1C" />
+                <View style={[styles.clinicIconWrap, { backgroundColor: theme.colors.surface }]}>
+                  <Ionicons name="medkit" size={19} color={theme.colors.danger} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#991B1B' }}>
+                  <Text style={[styles.clinicTitle, { color: theme.colors.textPrimary }]}>
                     24x7 Campus Health & First Aid Clinic
                   </Text>
-                  <Text style={{ fontSize: 11.5, color: '#B91C1C', marginTop: 1 }}>
+                  <Text style={[styles.clinicSub, { color: theme.colors.textSecondary }]}>
                     Tap for immediate campus map location & emergency walking route
                   </Text>
                 </View>
-                <Ionicons name="navigate-circle" size={22} color="#B91C1C" />
+                <Ionicons name="navigate-circle" size={22} color={theme.colors.danger} />
               </TouchableOpacity>
 
               {/* Category Chips */}
@@ -283,11 +407,20 @@ export default function ServicesScreen() {
                   return (
                     <TouchableOpacity
                       key={cat.key}
-                      style={[styles.catChip, active && styles.catChipActive]}
+                      style={[
+                        styles.catChip,
+                        {
+                          backgroundColor: active ? theme.colors.primary : theme.colors.surface,
+                          borderColor: active ? theme.colors.primary : theme.colors.borderSubtle,
+                        },
+                      ]}
                       onPress={() => setFacCategory(cat.key)}
                     >
                       <Text
-                        style={[styles.catChipText, active && styles.catChipTextActive]}
+                        style={[
+                          styles.catChipText,
+                          { color: active ? '#FFFFFF' : theme.colors.textSecondary },
+                        ]}
                       >
                         {cat.label}
                       </Text>
@@ -300,418 +433,74 @@ export default function ServicesScreen() {
                 {filteredFacilities.map((fac) => (
                   <TouchableOpacity
                     key={`fac-${fac.facility_id}`}
-                    style={styles.facCard}
+                    style={[
+                      styles.facCard,
+                      {
+                        backgroundColor: theme.colors.surface,
+                        borderColor: theme.colors.borderSubtle,
+                      },
+                    ]}
                     activeOpacity={0.85}
                     onPress={() => handleFacilitySelect(fac)}
                   >
-                    <View style={styles.facIconBox}>
+                    <View
+                      style={[
+                        styles.facIconBox,
+                        { backgroundColor: theme.colors.primarySoft },
+                      ]}
+                    >
                       <Ionicons
                         name={getFacilityIcon(fac.category)}
                         size={20}
-                        color={Colors.primary}
+                        color={theme.colors.primary}
                       />
                     </View>
 
                     <View style={styles.facBody}>
-                      <Text style={styles.facName}>{fac.facility_name}</Text>
-                      <Text style={styles.facCategory}>
+                      <Text style={[styles.facName, { color: theme.colors.textPrimary }]}>
+                        {fac.facility_name}
+                      </Text>
+                      <Text style={[styles.facCategory, { color: theme.colors.textSecondary }]}>
                         {fac.category.replace(/_/g, ' ')}
                         {fac.building_name ? ` • ${fac.building_name}` : ''}
                       </Text>
                       {fac.opening_hours && (
-                        <Text style={styles.facHours}>
-                          <Ionicons name="time-outline" size={11} color={Colors.textMuted} />{' '}
+                        <Text style={[styles.facHours, { color: theme.colors.textMuted }]}>
+                          <Ionicons name="time-outline" size={11} color={theme.colors.textMuted} />{' '}
                           {fac.opening_hours}
                         </Text>
                       )}
                     </View>
 
-                    <View style={styles.mapPinCircle}>
-                      <Ionicons name="navigate" size={15} color={Colors.primary} />
+                    <View
+                      style={[
+                        styles.mapPinCircle,
+                        { backgroundColor: theme.colors.surfaceMuted },
+                      ]}
+                    >
+                      <Ionicons name="navigate" size={15} color={theme.colors.primary} />
                     </View>
                   </TouchableOpacity>
                 ))}
               </View>
             </>
-          ) : (
-            <View style={styles.formContainer}>
-              {passReceipt ? (
-                <View style={styles.receiptCard}>
-                  <View style={styles.receiptHeader}>
-                    <Ionicons name="checkmark-circle" size={40} color={Colors.success} />
-                    <Text style={styles.receiptTitle}>Visitor Pass Issued</Text>
-                    <Text style={styles.receiptCode}>{passReceipt.visit_pass_code}</Text>
-                    <Text style={styles.receiptHint}>
-                      Present this code at Main Mysuru Road Gate Reception
-                    </Text>
-                  </View>
-
-                  <View style={styles.receiptDetails}>
-                    <Text style={styles.receiptRow}>
-                      <Text style={styles.receiptLabel}>Visitor: </Text>
-                      {passReceipt.visitor_name}
-                    </Text>
-                    <Text style={styles.receiptRow}>
-                      <Text style={styles.receiptLabel}>Destination: </Text>
-                      {passReceipt.destination_building_name || 'RVCE Campus'}
-                      {passReceipt.destination_room_number
-                        ? ` • Cabin ${passReceipt.destination_room_number}`
-                        : ''}
-                    </Text>
-                    <Text style={styles.receiptRow}>
-                      <Text style={styles.receiptLabel}>Host / Type: </Text>
-                      {passReceipt.host_name
-                        ? `Meeting ${passReceipt.host_name}`
-                        : 'General Campus Visit'}
-                    </Text>
-                    <Text style={styles.receiptRow}>
-                      <Text style={styles.receiptLabel}>Host Approval: </Text>
-                      {passReceipt.approval_status === 'PENDING'
-                        ? 'SENT TO FACULTY HOST (PENDING)'
-                        : passReceipt.approval_status}
-                    </Text>
-                    <Text style={styles.receiptRow}>
-                      <Text style={styles.receiptLabel}>Purpose: </Text>
-                      {passReceipt.purpose}
-                    </Text>
-                    <Text style={styles.receiptRow}>
-                      <Text style={styles.receiptLabel}>Entry Gate: </Text>
-                      {passReceipt.gate_name}
-                    </Text>
-                    <Text style={styles.receiptRow}>
-                      <Text style={styles.receiptLabel}>Status: </Text>
-                      {passReceipt.visit_status}
-                    </Text>
-                  </View>
-
-                  <View style={styles.receiptBtnsRow}>
-                    <TouchableOpacity
-                      style={styles.routeDestBtn}
-                      onPress={() => router.push('/(tabs)/map')}
-                    >
-                      <Ionicons name="map-outline" size={15} color={Colors.primary} />
-                      <Text style={styles.routeDestBtnText}>Open Campus Map</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.newPassBtn}
-                      onPress={() => {
-                        setPassReceipt(null);
-                        setFullName('');
-                        setPhone('');
-                        setEmail('');
-                        setOrg('');
-                        setPurpose('');
-                        setSelectedHostFaculty(null);
-                        setFacultyQuery('');
-                        setFormError(null);
-                      }}
-                    >
-                      <Text style={styles.newPassBtnText}>New Pass</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ) : (
-                <View style={styles.formCard}>
-                  <Text style={styles.formSectionTitle}>Visitor Gate Pre-Registration</Text>
-                  <Text style={styles.formSectionSubtitle}>
-                    Register your campus visit to generate an official `RVCE-YYYYMMDD-XXXX` gate pass.
-                  </Text>
-
-                  {formError && (
-                    <View style={styles.errorBox}>
-                      <Ionicons name="alert-circle" size={16} color={Colors.danger} />
-                      <Text style={styles.errorText}>{formError}</Text>
-                    </View>
-                  )}
-
-                  <Text style={styles.inputLabel}>Full Name *</Text>
-                  <TextInput
-                    style={styles.textInput}
-                    value={fullName}
-                    onChangeText={setFullName}
-                    placeholder="Enter visitor full name"
-                    placeholderTextColor={Colors.textMuted}
-                  />
-
-                  <Text style={styles.inputLabel}>Mobile Phone *</Text>
-                  <TextInput
-                    style={styles.textInput}
-                    value={phone}
-                    onChangeText={setPhone}
-                    placeholder="10-digit mobile number"
-                    placeholderTextColor={Colors.textMuted}
-                    keyboardType="phone-pad"
-                  />
-
-                  <Text style={styles.inputLabel}>Visit Category *</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginBottom: 4 }}>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      onPress={() => {
-                        setVisitType('GENERAL');
-                        setSelectedHostFaculty(null);
-                      }}
-                      style={[
-                        styles.bldgChip,
-                        { flex: 1, alignItems: 'center', paddingVertical: 10 },
-                        visitType === 'GENERAL' && styles.bldgChipActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.bldgChipText,
-                          visitType === 'GENERAL' && styles.bldgChipTextActive,
-                        ]}
-                      >
-                        General Campus Visit
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      onPress={() => setVisitType('FACULTY')}
-                      style={[
-                        styles.bldgChip,
-                        { flex: 1, alignItems: 'center', paddingVertical: 10 },
-                        visitType === 'FACULTY' && styles.bldgChipActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.bldgChipText,
-                          visitType === 'FACULTY' && styles.bldgChipTextActive,
-                        ]}
-                      >
-                        Meet a Specific Faculty
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  {visitType === 'FACULTY' && (
-                    <View
-                      style={{
-                        backgroundColor: '#F8FAFC',
-                        borderRadius: 12,
-                        padding: 11,
-                        borderWidth: 1,
-                        borderColor: '#CBD5E1',
-                        marginTop: 6,
-                        marginBottom: 4,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: '700',
-                          color: Colors.primary,
-                          marginBottom: 4,
-                        }}
-                      >
-                        Select Host Faculty (Linked by staff_id) *
-                      </Text>
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          color: Colors.textSecondary,
-                          marginBottom: 8,
-                        }}
-                      >
-                        This pass will be sent directly to the selected faculty member's portal (and Admin/Security) for approval.
-                      </Text>
-
-                      {selectedHostFaculty ? (
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            backgroundColor: '#EEF2FF',
-                            borderRadius: 10,
-                            padding: 10,
-                            borderWidth: 1.5,
-                            borderColor: Colors.primary,
-                            gap: 10,
-                          }}
-                        >
-                          <Ionicons name="person-circle" size={28} color={Colors.primary} />
-                          <View style={{ flex: 1 }}>
-                            <Text
-                              style={{
-                                fontSize: 13.5,
-                                fontWeight: '800',
-                                color: Colors.textPrimary,
-                              }}
-                            >
-                              {selectedHostFaculty.display_name}
-                            </Text>
-                            <Text style={{ fontSize: 11.5, color: Colors.textSecondary }}>
-                              {selectedHostFaculty.designation} • {selectedHostFaculty.dept_code} (ID #{selectedHostFaculty.staff_id})
-                              {selectedHostFaculty.office_room_number
-                                ? ` • Cabin ${selectedHostFaculty.office_room_number}`
-                                : ''}
-                            </Text>
-                          </View>
-                          <TouchableOpacity
-                            onPress={() => setSelectedHostFaculty(null)}
-                            style={{
-                              paddingHorizontal: 8,
-                              paddingVertical: 4,
-                              backgroundColor: '#FFFFFF',
-                              borderRadius: 6,
-                              borderWidth: 1,
-                              borderColor: Colors.border,
-                            }}
-                          >
-                            <Text style={{ fontSize: 11, fontWeight: '700', color: Colors.danger }}>
-                              Change
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
-                      ) : (
-                        <>
-                          <TextInput
-                            style={[styles.textInput, { backgroundColor: '#FFFFFF', marginBottom: 8 }]}
-                            value={facultyQuery}
-                            onChangeText={setFacultyQuery}
-                            placeholder="Search faculty by name, dept (CSE, EEE), or staff_id..."
-                            placeholderTextColor={Colors.textMuted}
-                          />
-                          <ScrollView
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
-                          >
-                            {matchingHostFaculty.map((fac) => (
-                              <TouchableOpacity
-                                key={`host-fac-${fac.staff_id}`}
-                                activeOpacity={0.85}
-                                onPress={() => {
-                                  setSelectedHostFaculty(fac);
-                                  if (fac.building_id) {
-                                    setSelectedBldgId(fac.building_id);
-                                  }
-                                }}
-                                style={{
-                                  backgroundColor: '#FFFFFF',
-                                  borderRadius: 10,
-                                  paddingHorizontal: 11,
-                                  paddingVertical: 8,
-                                  borderWidth: 1,
-                                  borderColor: Colors.border,
-                                  minWidth: 175,
-                                }}
-                              >
-                                <Text
-                                  style={{
-                                    fontSize: 12.5,
-                                    fontWeight: '700',
-                                    color: Colors.textPrimary,
-                                  }}
-                                  numberOfLines={1}
-                                >
-                                  {fac.display_name}
-                                </Text>
-                                <Text
-                                  style={{
-                                    fontSize: 11,
-                                    color: Colors.primary,
-                                    fontWeight: '600',
-                                    marginTop: 1,
-                                  }}
-                                  numberOfLines={1}
-                                >
-                                  {fac.dept_code} • {fac.designation}
-                                </Text>
-                                <Text
-                                  style={{
-                                    fontSize: 10.5,
-                                    color: Colors.textMuted,
-                                    marginTop: 1,
-                                  }}
-                                  numberOfLines={1}
-                                >
-                                  ID #{fac.staff_id}
-                                  {fac.office_room_number ? ` • Cabin ${fac.office_room_number}` : ''}
-                                </Text>
-                              </TouchableOpacity>
-                            ))}
-                          </ScrollView>
-                        </>
-                      )}
-                    </View>
-                  )}
-
-                  <Text style={styles.inputLabel}>Destination Building *</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.bldgChipsRow}
-                  >
-                    {buildings.slice(0, 12).map((b) => {
-                      const active = selectedBldgId === b.building_id;
-                      return (
-                        <TouchableOpacity
-                          key={`dest-${b.building_id}`}
-                          style={[styles.bldgChip, active && styles.bldgChipActive]}
-                          onPress={() => setSelectedBldgId(b.building_id)}
-                        >
-                          <Text
-                            style={[
-                              styles.bldgChipText,
-                              active && styles.bldgChipTextActive,
-                            ]}
-                          >
-                            {b.building_code}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-
-                  <Text style={styles.inputLabel}>Purpose of Visit *</Text>
-                  <TextInput
-                    style={styles.textInput}
-                    value={purpose}
-                    onChangeText={setPurpose}
-                    placeholder="e.g. Admissions Enquiry / Academic Meeting"
-                    placeholderTextColor={Colors.textMuted}
-                  />
-
-                  <Text style={styles.inputLabel}>Organisation / Institution (Optional)</Text>
-                  <TextInput
-                    style={styles.textInput}
-                    value={org}
-                    onChangeText={setOrg}
-                    placeholder="Parent / Candidate / Partner Institution"
-                    placeholderTextColor={Colors.textMuted}
-                  />
-
-                  <Text style={styles.inputLabel}>Email Address (Optional)</Text>
-                  <TextInput
-                    style={styles.textInput}
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="visitor@example.com"
-                    placeholderTextColor={Colors.textMuted}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                  />
-
-                  <TouchableOpacity
-                    style={[styles.submitBtn, submitting && styles.submitBtnDisabled]}
-                    onPress={handlePassSubmit}
-                    disabled={submitting}
-                  >
-                    <Ionicons name="qr-code-outline" size={17} color="#FFFFFF" />
-                    <Text style={styles.submitBtnText}>
-                      {submitting ? 'Generating Gate Pass…' : 'Generate Digital Gate Pass'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
           )}
-        </KeyboardSafeScrollView>
+        </ScrollView>
+
+        {/* Department-Specific Multi-Floor Indoor Modal */}
+        <IndoorFloorModal
+          visible={selectedIndoorBuilding !== null}
+          building={selectedIndoorBuilding}
+          onClose={() => setSelectedIndoorBuilding(null)}
+          onNavigateToBuilding={(b) => {
+            setSelectedIndoorBuilding(null);
+            selectBuilding(b);
+            router.push({
+              pathname: '/(tabs)/map',
+              params: { buildingId: String(b.building_id), directions: '1' },
+            });
+          }}
+        />
       </View>
     </SafeAreaView>
   );
@@ -720,310 +509,214 @@ export default function ServicesScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: Colors.background,
   },
   header: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.md,
-    backgroundColor: Colors.card,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    overflow: 'hidden',
   },
   title: {
     fontSize: 22,
     fontWeight: '800',
-    color: Colors.textPrimary,
-    letterSpacing: -0.4,
+    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 12,
-    color: Colors.textSecondary,
+    fontSize: 12.5,
     marginTop: 2,
-    marginBottom: Spacing.md,
+    marginBottom: 12,
   },
   tabSwitcher: {
     flexDirection: 'row',
-    backgroundColor: Colors.cardSecondary,
-    borderRadius: Radius.full,
-    padding: 3,
+    borderRadius: Radius.lg,
+    padding: 4,
+    borderWidth: 1,
   },
   tabBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 7.5,
-    borderRadius: Radius.full,
-  },
-  tabBtnActive: {
-    backgroundColor: Colors.primary,
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: Radius.md,
   },
   tabText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  tabTextActive: {
-    color: Colors.textInverse,
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   scroll: {
     flex: 1,
   },
   content: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.xxl,
+    padding: 16,
+    paddingBottom: 40,
+  },
+  bldgSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 13,
+    paddingHorizontal: 12,
+    height: 44,
+    gap: 8,
+    marginBottom: 12,
+  },
+  bldgSearchInput: {
+    flex: 1,
+    fontSize: 13.5,
   },
   catFilterRow: {
-    gap: 7,
-    paddingBottom: 12,
+    gap: 8,
+    paddingBottom: 14,
   },
   catChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: Radius.full,
-    backgroundColor: Colors.card,
     borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  catChipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
   },
   catChipText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
+    fontWeight: '700',
   },
-  catChipTextActive: {
-    color: '#FFFFFF',
+  tilesGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 12,
+  },
+  buildingTile: {
+    width: '48.3%',
+    borderRadius: 16,
+    padding: 13,
+    justifyContent: 'space-between',
+    minHeight: 168,
+  },
+  tileTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  tileCodeBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 7,
+  },
+  tileCodeText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  tileFloorPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
+  },
+  tileFloorText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  tileCenterBody: {
+    marginBottom: 10,
+  },
+  tileIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  tileTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
+  tileCategory: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    marginTop: 3,
+    textTransform: 'uppercase',
+  },
+  tileFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  tileFooterCta: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  clinicBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+    gap: 11,
+  },
+  clinicIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clinicTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  clinicSub: {
+    fontSize: 11.5,
+    marginTop: 1,
   },
   facilitiesList: {
-    gap: Spacing.sm,
+    gap: 10,
   },
   facCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.card,
     borderRadius: Radius.lg,
-    padding: Spacing.md,
+    padding: 13,
     borderWidth: 1,
-    borderColor: Colors.border,
+    gap: 12,
   },
   facIconBox: {
     width: 42,
     height: 42,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.primaryLight,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: Spacing.md,
   },
   facBody: {
     flex: 1,
-    marginRight: 8,
   },
   facName: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '700',
-    color: Colors.textPrimary,
   },
   facCategory: {
-    fontSize: 12,
-    color: Colors.textSecondary,
+    fontSize: 11.5,
+    fontWeight: '600',
     marginTop: 2,
   },
   facHours: {
     fontSize: 11,
-    color: Colors.textMuted,
     marginTop: 3,
   },
   mapPinCircle: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: Colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  formContainer: {
-    paddingTop: Spacing.xs,
-  },
-  formCard: {
-    backgroundColor: Colors.card,
-    borderRadius: Radius.xl,
-    padding: Spacing.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  formSectionTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: Colors.primary,
-  },
-  formSectionSubtitle: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 3,
-    marginBottom: Spacing.md,
-    lineHeight: 17,
-  },
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    backgroundColor: Colors.dangerBg,
-    borderRadius: Radius.md,
-    padding: 10,
-    marginBottom: 10,
-  },
-  errorText: {
-    flex: 1,
-    fontSize: 12,
-    color: Colors.danger,
-    fontWeight: '600',
-  },
-  inputLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-    marginTop: Spacing.sm,
-    marginBottom: 5,
-  },
-  textInput: {
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    fontSize: 13,
-    color: Colors.textPrimary,
-  },
-  bldgChipsRow: {
-    gap: 7,
-    paddingVertical: 2,
-  },
-  bldgChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6.5,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  bldgChipActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  bldgChipText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  bldgChipTextActive: {
-    color: '#FFFFFF',
-  },
-  submitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.md,
-    paddingVertical: 13,
-    marginTop: Spacing.lg,
-  },
-  submitBtnDisabled: {
-    opacity: 0.6,
-  },
-  submitBtnText: {
-    color: Colors.textInverse,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  receiptCard: {
-    backgroundColor: Colors.card,
-    borderRadius: Radius.xl,
-    padding: Spacing.xl,
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: Colors.primary,
-  },
-  receiptHeader: {
-    alignItems: 'center',
-    marginBottom: Spacing.sm,
-  },
-  receiptTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.primary,
-    marginTop: Spacing.xs,
-  },
-  receiptCode: {
-    fontSize: 21,
-    fontWeight: '900',
-    color: Colors.primaryDark,
-    marginTop: 4,
-    letterSpacing: 0.8,
-  },
-  receiptHint: {
-    fontSize: 11.5,
-    color: Colors.textSecondary,
-    marginTop: 4,
-    textAlign: 'center',
-  },
-  receiptDetails: {
-    width: '100%',
-    backgroundColor: Colors.cardSecondary,
-    borderRadius: Radius.md,
-    padding: Spacing.md,
-    marginVertical: Spacing.md,
-    gap: 6,
-  },
-  receiptRow: {
-    fontSize: 13,
-    color: Colors.textPrimary,
-  },
-  receiptLabel: {
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  receiptBtnsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    width: '100%',
-  },
-  routeDestBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 11,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.primaryLight,
-    borderWidth: 1,
-    borderColor: Colors.borderStrong,
-  },
-  routeDestBtnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
-  newPassBtn: {
-    flex: 0.8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 11,
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.md,
-  },
-  newPassBtnText: {
-    color: Colors.textInverse,
-    fontSize: 12.5,
-    fontWeight: '700',
   },
 });

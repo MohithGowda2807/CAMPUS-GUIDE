@@ -110,6 +110,130 @@ export function CampusMapPage() {
     null
   );
 
+  // Google Maps-Style Live Turn-by-Turn Navigation & Dynamic Location Movement State
+  const [liveNavActive, setLiveNavActive] = useState<boolean>(false);
+  const [liveMoving, setLiveMoving] = useState<boolean>(false);
+  const [liveSpeedMult, setLiveSpeedMult] = useState<1 | 3>(1);
+  const [livePointIdx, setLivePointIdx] = useState<number>(0);
+  const [currentStepIdx, setCurrentStepIdx] = useState<number>(0);
+  const [liveNavCoord, setLiveNavCoord] = useState<{ lat: number; lng: number } | null>(null);
+
+  const denseRouteTrack = useMemo(() => {
+    if (!activeRoute || !activeRoute.legs || activeRoute.legs.length === 0) return [];
+    const rawCoords: Array<[number, number]> = [];
+    for (const leg of activeRoute.legs) {
+      for (const pt of leg.coordinates) {
+        if (
+          rawCoords.length === 0 ||
+          Math.abs(rawCoords[rawCoords.length - 1][0] - pt[0]) > 1e-6 ||
+          Math.abs(rawCoords[rawCoords.length - 1][1] - pt[1]) > 1e-6
+        ) {
+          rawCoords.push([pt[0], pt[1]]);
+        }
+      }
+    }
+    if (rawCoords.length === 0) return [];
+
+    const toMeters = (lat1: number, lng1: number, lat2: number, lng2: number) => {
+      const R = 6371000;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLng = ((lng2 - lng1) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.sin(dLng / 2) *
+          Math.sin(dLng / 2);
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    const points: Array<{ lat: number; lng: number; stepIndex: number }> = [];
+    const steps = activeRoute.steps || [];
+
+    const findClosestStepIdx = (lat: number, lng: number, fallbackIdx: number) => {
+      if (steps.length === 0) return 0;
+      let bestIdx = fallbackIdx;
+      let bestD = Infinity;
+      for (let s = fallbackIdx; s < steps.length; s++) {
+        const d = toMeters(lat, lng, steps[s].lat, steps[s].lng);
+        if (d < bestD) {
+          bestD = d;
+          bestIdx = s;
+        }
+      }
+      return bestD < 28 ? bestIdx : fallbackIdx;
+    };
+
+    let runningStep = 0;
+    points.push({ lat: rawCoords[0][0], lng: rawCoords[0][1], stepIndex: 0 });
+    for (let i = 1; i < rawCoords.length; i++) {
+      const [lat1, lng1] = rawCoords[i - 1];
+      const [lat2, lng2] = rawCoords[i];
+      const segLen = toMeters(lat1, lng1, lat2, lng2);
+      const subSegments = Math.max(1, Math.ceil(segLen / 3.5));
+      for (let k = 1; k <= subSegments; k++) {
+        const frac = k / subSegments;
+        const lat = lat1 + (lat2 - lat1) * frac;
+        const lng = lng1 + (lng2 - lng1) * frac;
+        runningStep = findClosestStepIdx(lat, lng, runningStep);
+        points.push({ lat, lng, stepIndex: runningStep });
+      }
+    }
+    return points;
+  }, [activeRoute]);
+
+  const startLiveNavigation = () => {
+    if (!activeRoute || denseRouteTrack.length === 0) return;
+    setLiveNavActive(true);
+    setLiveMoving(true);
+    setLivePointIdx(0);
+    setCurrentStepIdx(0);
+    setLiveNavCoord({ lat: denseRouteTrack[0].lat, lng: denseRouteTrack[0].lng });
+  };
+
+  const stopLiveNavigation = useCallback(() => {
+    setLiveNavActive(false);
+    setLiveMoving(false);
+    setLivePointIdx(0);
+    setCurrentStepIdx(0);
+    setLiveNavCoord(null);
+  }, []);
+
+  useEffect(() => {
+    stopLiveNavigation();
+  }, [activeRoute, stopLiveNavigation]);
+
+  useEffect(() => {
+    if (!liveNavActive || !liveMoving || denseRouteTrack.length === 0) return;
+    const stride = (travelMode === 'VEHICLE' ? 2 : 1) * liveSpeedMult;
+    const timer = window.setInterval(() => {
+      setLivePointIdx((prev) => {
+        const next = Math.min(denseRouteTrack.length - 1, prev + stride);
+        const pt = denseRouteTrack[next];
+        if (pt) {
+          setLiveNavCoord({ lat: pt.lat, lng: pt.lng });
+          setCurrentStepIdx(pt.stepIndex);
+        }
+        if (next >= denseRouteTrack.length - 1) {
+          setLiveMoving(false);
+        }
+        return next;
+      });
+    }, 420);
+    return () => window.clearInterval(timer);
+  }, [liveNavActive, liveMoving, denseRouteTrack, travelMode, liveSpeedMult]);
+
+  const liveProgressRatio =
+    liveNavActive && denseRouteTrack.length > 1
+      ? Math.min(1, livePointIdx / (denseRouteTrack.length - 1))
+      : 0;
+  const liveRemainingMeters = activeRoute
+    ? Math.max(0, Math.round(activeRoute.total_distance_m * (1 - liveProgressRatio)))
+    : 0;
+  const liveRemainingSeconds = activeRoute
+    ? Math.max(0, Math.round(activeRoute.total_duration_seconds * (1 - liveProgressRatio)))
+    : 0;
+
   const [recentItems, setRecentItems] = useState<SearchResultItem[]>(() => {
     try {
       const raw = sessionStorage.getItem(RECENT_STORAGE_KEY);
@@ -808,19 +932,75 @@ export function CampusMapPage() {
                     </div>
                   ) : activeRoute ? (
                     <>
-                      {/* Route Summary Card */}
-                      <div className="rounded-lg border border-[#CBD5E1] bg-[#EDF2FA]/65 p-3.5 space-y-2">
+                      {/* Route Summary Card + Live Navigation Controls */}
+                      <div className="rounded-lg border border-[#CBD5E1] bg-[#EDF2FA]/65 p-3.5 space-y-2.5">
                         <div className="flex items-baseline justify-between gap-2">
                           <div className="text-lg font-bold text-[#1D3563]">
-                            {formatDuration(activeRoute.total_duration_seconds)}
+                            {formatDuration(liveNavActive ? liveRemainingSeconds : activeRoute.total_duration_seconds)}
                             <span className="text-sm font-semibold text-[#202938] ml-2">
-                              ({formatDistance(activeRoute.total_distance_m)})
+                              ({formatDistance(liveNavActive ? liveRemainingMeters : activeRoute.total_distance_m)})
                             </span>
                           </div>
                           <span className="px-2 py-0.5 rounded bg-white border border-[#CBD5E1] text-[11px] font-semibold text-[#27447E]">
                             {activeRoute.mode === 'WALKING' ? 'Walking Route' : 'Vehicle + Drop-off'}
                           </span>
                         </div>
+
+                        {liveNavActive && activeRoute.steps.length > 0 && (
+                          <div className="rounded-md bg-[#0F766E] text-white p-2.5 space-y-1">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+                              {liveProgressRatio >= 0.99
+                                ? 'Arrived at Destination'
+                                : `Live Step ${currentStepIdx + 1} of ${activeRoute.steps.length} • ${Math.round(liveProgressRatio * 100)}%`}
+                            </div>
+                            <div className="text-xs font-bold leading-snug">
+                              {activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)].instruction}
+                            </div>
+                          </div>
+                        )}
+
+                        {!liveNavActive ? (
+                          <button
+                            type="button"
+                            onClick={startLiveNavigation}
+                            className="w-full py-2 px-3 rounded-md bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                            Start Live Step-by-Step Navigation ({activeRoute.mode === 'VEHICLE' ? 'Vehicle' : 'Walk'})
+                          </button>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-[#0F766E] transition-all"
+                                style={{ width: `${Math.round(liveProgressRatio * 100)}%` }}
+                              />
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setLiveMoving((m) => !m)}
+                                className="flex-1 py-1.5 px-2.5 rounded bg-white border border-[#CBD5E1] text-xs font-bold text-[#0F766E] hover:bg-emerald-50 cursor-pointer"
+                              >
+                                {liveMoving ? '⏸ Pause Movement' : '▶ Move Along Route'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLiveSpeedMult((s) => (s === 1 ? 3 : 1))}
+                                className="py-1.5 px-2.5 rounded bg-white border border-[#CBD5E1] text-xs font-bold text-[#27447E] cursor-pointer"
+                              >
+                                {liveSpeedMult}x
+                              </button>
+                              <button
+                                type="button"
+                                onClick={stopLiveNavigation}
+                                className="py-1.5 px-2.5 rounded bg-red-50 border border-red-200 text-xs font-bold text-red-700 cursor-pointer"
+                              >
+                                Exit
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         <div className="text-[11px] text-[#475569] flex flex-wrap items-center gap-x-3 gap-y-1">
                           {activeRoute.breakdown.road_distance_m > 0 && (
@@ -846,31 +1026,43 @@ export function CampusMapPage() {
                           Step-by-Step Campus Directions
                         </div>
                         <div className="border border-[#E2E8F0] rounded-lg divide-y divide-[#E2E8F0] bg-white">
-                          {activeRoute.steps.map((step, idx) => (
-                            <button
-                              key={`${idx}-${step.instruction}`}
-                              type="button"
-                              onClick={() => setFocusedStepCoord({ lat: step.lat, lng: step.lng })}
-                              className="w-full text-left px-3.5 py-2.5 hover:bg-[#F5F7FA] transition-colors flex items-start gap-2.5 cursor-pointer"
-                            >
-                              <div className="mt-0.5">{renderStepIcon(step)}</div>
-                              <div className="flex-1 min-w-0">
-                                <div className="text-xs font-medium text-[#202938]">
-                                  {step.instruction}
-                                </div>
-                                {step.distance_m > 0 && (
-                                  <div className="text-[11px] text-[#64748B] mt-0.5">
-                                    {formatDistance(step.distance_m)} •{' '}
-                                    {step.path_type === 'WALKWAY'
-                                      ? 'Pedestrian footpath'
-                                      : step.path_type === 'STEPS'
-                                        ? 'Pedestrian steps'
-                                        : 'Campus road'}
+                          {activeRoute.steps.map((step, idx) => {
+                            const isCurrent = liveNavActive && idx === currentStepIdx;
+                            return (
+                              <button
+                                key={`${idx}-${step.instruction}`}
+                                type="button"
+                                onClick={() => {
+                                  setCurrentStepIdx(idx);
+                                  setFocusedStepCoord({ lat: step.lat, lng: step.lng });
+                                  if (liveNavActive) {
+                                    setLiveNavCoord({ lat: step.lat, lng: step.lng });
+                                  }
+                                }}
+                                className={`w-full text-left px-3.5 py-2.5 transition-colors flex items-start gap-2.5 cursor-pointer ${
+                                  isCurrent ? 'bg-emerald-50 border-l-4 border-l-[#0F766E]' : 'hover:bg-[#F5F7FA]'
+                                }`}
+                              >
+                                <div className="mt-0.5">{renderStepIcon(step)}</div>
+                                <div className="flex-1 min-w-0">
+                                  <div className={`text-xs ${isCurrent ? 'font-bold text-[#0F766E]' : 'font-medium text-[#202938]'}`}>
+                                    {step.instruction}
                                   </div>
-                                )}
-                              </div>
-                            </button>
-                          ))}
+                                  {step.distance_m > 0 && (
+                                    <div className="text-[11px] text-[#64748B] mt-0.5">
+                                      {formatDistance(step.distance_m)} •{' '}
+                                      {step.path_type === 'WALKWAY'
+                                        ? 'Pedestrian footpath'
+                                        : step.path_type === 'STEPS'
+                                          ? 'Pedestrian steps'
+                                          : 'Campus road'}
+                                      {isCurrent ? ' • CURRENT STEP' : ''}
+                                    </div>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     </>
@@ -1267,6 +1459,7 @@ export function CampusMapPage() {
             destinationPoint={destinationPoint}
             pickingTarget={pickingTarget}
             focusedStepCoord={focusedStepCoord}
+            liveNavCoord={liveNavCoord}
             onSelectBuilding={handleSelectBuilding}
             onSelectFacility={handleSelectFacilityPin}
             onPickMapLocation={handlePickMapLocation}

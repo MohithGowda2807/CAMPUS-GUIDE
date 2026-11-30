@@ -236,20 +236,25 @@ export default function StaffPortalDashboardScreen() {
             </View>
           </View>
 
-          <Text style={styles.headerTitle}>
+          <Text style={[styles.headerTitle, { color: theme.colors.textPrimary }]}>
             {authStage === 'AUTHENTICATED'
               ? 'Faculty & Staff Dashboard'
               : 'RVCE Institutional Staff Portal'}
           </Text>
-          <Text style={styles.headerSubtitle}>
+          <Text style={[styles.headerSubtitle, { color: theme.colors.textSecondary }]}>
             {authStage === 'AUTHENTICATED'
-              ? 'Manage your academic profile, real-time cabin availability, visitor approvals, and account security.'
+              ? 'Manage your academic profile, real-time cabin availability, and account security.'
               : 'Public visitors and students can use the campus map, directory, and turn-by-turn navigation without signing in.'}
           </Text>
         </View>
 
         {/* Server Connectivity Bar */}
-        <View style={styles.serverCard}>
+        <View
+          style={[
+            styles.serverCard,
+            { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle },
+          ]}
+        >
           <View style={styles.serverCardRow}>
             <View style={styles.serverIconBg}>
               <Ionicons
@@ -525,98 +530,26 @@ export default function StaffPortalDashboardScreen() {
               </View>
 
               {canViewReports && reports ? (
-                <View style={styles.kpiStrip}>
-                  <View style={styles.kpiCell}>
-                    <Text style={styles.kpiNum}>{reports.kpis.active_buildings}</Text>
-                    <Text style={styles.kpiLbl}>Buildings</Text>
+                <View style={[styles.kpiStrip, { borderTopColor: theme.colors.borderSubtle }]}>
+                  <View style={[styles.kpiCell, { backgroundColor: theme.colors.surfaceMuted }]}>
+                    <Text style={[styles.kpiNum, { color: theme.colors.primary }]}>
+                      {reports.kpis.active_buildings}
+                    </Text>
+                    <Text style={[styles.kpiLbl, { color: theme.colors.textSecondary }]}>
+                      Buildings
+                    </Text>
                   </View>
-                  <View style={styles.kpiCell}>
-                    <Text style={styles.kpiNum}>{reports.kpis.listed_faculty}</Text>
-                    <Text style={styles.kpiLbl}>Faculty</Text>
-                  </View>
-                  <View style={styles.kpiCell}>
-                    <Text style={styles.kpiNum}>{reports.kpis.visitors_currently_inside}</Text>
-                    <Text style={styles.kpiLbl}>Inside Now</Text>
-                  </View>
-                  <View style={styles.kpiCell}>
-                    <Text style={styles.kpiNum}>{reports.kpis.period_total_visits}</Text>
-                    <Text style={styles.kpiLbl}>30d Visits</Text>
+                  <View style={[styles.kpiCell, { backgroundColor: theme.colors.surfaceMuted }]}>
+                    <Text style={[styles.kpiNum, { color: theme.colors.primary }]}>
+                      {reports.kpis.listed_faculty}
+                    </Text>
+                    <Text style={[styles.kpiLbl, { color: theme.colors.textSecondary }]}>
+                      Faculty
+                    </Text>
                   </View>
                 </View>
               ) : null}
             </View>
-
-            {/* LIVE VISITOR HOST NOTIFICATION BANNER */}
-            {pendingHostApprovals.length > 0 && (
-              <View
-                style={{
-                  backgroundColor: '#FFFBEB',
-                  borderColor: '#F59E0B',
-                  borderWidth: 1.5,
-                  borderRadius: 16,
-                  padding: 14,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                  <Ionicons name="notifications" size={20} color="#D97706" />
-                  <Text style={{ fontSize: 14.5, fontWeight: '800', color: '#92400E', flex: 1 }}>
-                    {pendingHostApprovals.length} New Visitor Pass{pendingHostApprovals.length > 1 ? 'es' : ''} Awaiting Your Approval
-                  </Text>
-                </View>
-                <Text style={{ fontSize: 12, color: '#B45309', lineHeight: 17, marginBottom: 10 }}>
-                  A campus visitor selected you ({user.staff_name || user.email}) as their faculty host. Approve or reject below to notify Main Gate Security.
-                </Text>
-                <View style={{ gap: 8 }}>
-                  {pendingHostApprovals.map((pv) => (
-                    <View
-                      key={`notif-${pv.visit_id}`}
-                      style={{
-                        backgroundColor: '#FFFFFF',
-                        borderRadius: 12,
-                        padding: 11,
-                        borderWidth: 1,
-                        borderColor: '#FDE68A',
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                      }}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 13, fontWeight: '800', color: Colors.textPrimary }}>
-                          {pv.visitor_name} ({pv.visit_pass_code})
-                        </Text>
-                        <Text style={{ fontSize: 11.5, color: Colors.textSecondary, marginTop: 1 }}>
-                          Purpose: {pv.purpose}
-                          {pv.host_name ? ` • Host: ${pv.host_name}` : ''}
-                        </Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        <TouchableOpacity
-                          style={[styles.gateActionBtnIn, { backgroundColor: '#15803D' }]}
-                          onPress={() => handleVisitAction(pv.visit_id, 'APPROVE_HOST')}
-                          disabled={actingVisitId === pv.visit_id}
-                        >
-                          <Text style={styles.gateActionText}>Approve</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[
-                            styles.gateActionBtnOut,
-                            { borderColor: Colors.danger, backgroundColor: '#FEF2F2' },
-                          ]}
-                          onPress={() => handleVisitAction(pv.visit_id, 'REJECT_HOST')}
-                          disabled={actingVisitId === pv.visit_id}
-                        >
-                          <Text style={[styles.gateActionTextOut, { color: Colors.danger }]}>
-                            Reject
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            )}
 
             {/* ADMIN GOVERNANCE CONSOLE (ONLY FOR ADMIN / SYSTEM_ADMIN) */}
             {isAdmin && (
@@ -737,174 +670,6 @@ export default function StaffPortalDashboardScreen() {
                 </View>
               </View>
             </View>
-
-            {/* GATE & HOST VISITOR QUEUE (ROLE-RESTRICTED) */}
-            {canManageVisits && (
-              <View style={styles.sectionCard}>
-                <View style={styles.sectionHeaderBetween}>
-                  <View style={styles.sectionHeaderRow}>
-                    <Ionicons name="clipboard-outline" size={20} color={Colors.primary} />
-                    <Text style={styles.sectionTitle}>Visitor Pass & Host Queue</Text>
-                  </View>
-                  <TouchableOpacity onPress={loadOperationalData} hitSlop={8}>
-                    <Ionicons name="refresh" size={18} color={Colors.primary} />
-                  </TouchableOpacity>
-                </View>
-                <Text style={styles.sectionDesc}>
-                  Authorised visitor pass log for host approvals and gate verification.
-                </Text>
-
-                {loadingVisits ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={Colors.primary}
-                    style={{ marginVertical: 14 }}
-                  />
-                ) : visits.length === 0 ? (
-                  <Text style={styles.emptyQueueText}>No active visitor passes right now.</Text>
-                ) : (
-                  <View style={{ gap: 10 }}>
-                    {visits.map((v) => (
-                      <View key={v.visit_id} style={styles.visitRow}>
-                        <View style={{ flex: 1, marginRight: 8 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <Text style={styles.visitCode}>{v.visit_pass_code}</Text>
-                            <View
-                              style={[
-                                styles.visitStatusBadge,
-                                v.visit_status === 'CHECKED_IN'
-                                  ? { backgroundColor: Colors.successBg }
-                                  : v.visit_status === 'REGISTERED'
-                                  ? { backgroundColor: Colors.warningBg }
-                                  : { backgroundColor: Colors.cardSecondary },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.visitStatusText,
-                                  {
-                                    color:
-                                      v.visit_status === 'CHECKED_IN'
-                                        ? Colors.success
-                                        : v.visit_status === 'REGISTERED'
-                                        ? Colors.warning
-                                        : Colors.textSecondary,
-                                  },
-                                ]}
-                              >
-                                {v.visit_status.replace(/_/g, ' ')}
-                              </Text>
-                            </View>
-                          </View>
-                           <Text style={styles.visitName}>{v.visitor_name}</Text>
-                           <Text style={styles.visitMeta} numberOfLines={1}>
-                             {v.destination_building_name || 'Campus'} • {v.purpose}
-                           </Text>
-                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
-                             <View
-                               style={{
-                                 backgroundColor: v.host_staff_id ? '#EEF2FF' : '#F1F5F9',
-                                 paddingHorizontal: 7,
-                                 paddingVertical: 2,
-                                 borderRadius: 5,
-                               }}
-                             >
-                               <Text
-                                 style={{
-                                   fontSize: 10,
-                                   fontWeight: '700',
-                                   color: v.host_staff_id ? Colors.primary : Colors.textSecondary,
-                                 }}
-                               >
-                                 {v.host_name
-                                   ? `Host: ${v.host_name} (#${v.host_staff_id})`
-                                   : 'General Campus Visit'}
-                               </Text>
-                             </View>
-                             {v.approval_status && v.approval_status !== 'NOT_REQUIRED' && (
-                               <View
-                                 style={{
-                                   backgroundColor:
-                                     v.approval_status === 'APPROVED'
-                                       ? Colors.successBg
-                                       : v.approval_status === 'REJECTED'
-                                       ? Colors.dangerBg
-                                       : Colors.warningBg,
-                                   paddingHorizontal: 7,
-                                   paddingVertical: 2,
-                                   borderRadius: 5,
-                                 }}
-                               >
-                                 <Text
-                                   style={{
-                                     fontSize: 10,
-                                     fontWeight: '800',
-                                     color:
-                                       v.approval_status === 'APPROVED'
-                                         ? Colors.success
-                                         : v.approval_status === 'REJECTED'
-                                         ? Colors.danger
-                                         : Colors.warning,
-                                   }}
-                                 >
-                                   Host: {v.approval_status}
-                                 </Text>
-                               </View>
-                             )}
-                           </View>
-                         </View>
-
-                         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                           {v.approval_status === 'PENDING' && (
-                             <>
-                               <TouchableOpacity
-                                 style={[styles.gateActionBtnIn, { backgroundColor: '#15803D' }]}
-                                 onPress={() => handleVisitAction(v.visit_id, 'APPROVE_HOST')}
-                                 disabled={actingVisitId === v.visit_id}
-                               >
-                                 <Text style={styles.gateActionText}>Approve</Text>
-                               </TouchableOpacity>
-                               <TouchableOpacity
-                                 style={[
-                                   styles.gateActionBtnOut,
-                                   { borderColor: Colors.danger, backgroundColor: '#FEF2F2' },
-                                 ]}
-                                 onPress={() => handleVisitAction(v.visit_id, 'REJECT_HOST')}
-                                 disabled={actingVisitId === v.visit_id}
-                               >
-                                 <Text style={[styles.gateActionTextOut, { color: Colors.danger }]}>
-                                   Reject
-                                 </Text>
-                               </TouchableOpacity>
-                             </>
-                           )}
-                          {canCheckInGate &&
-                            v.visit_status === 'REGISTERED' &&
-                            v.approval_status !== 'REJECTED' && (
-                              <TouchableOpacity
-                                style={styles.gateActionBtnIn}
-                                onPress={() => handleVisitAction(v.visit_id, 'CHECK_IN')}
-                                disabled={actingVisitId === v.visit_id}
-                              >
-                                <Text style={styles.gateActionText}>Check In</Text>
-                              </TouchableOpacity>
-                            )}
-                          {canCheckInGate && v.visit_status === 'CHECKED_IN' && (
-                            <TouchableOpacity
-                              style={styles.gateActionBtnOut}
-                              onPress={() => handleVisitAction(v.visit_id, 'CHECK_OUT')}
-                              disabled={actingVisitId === v.visit_id}
-                            >
-                              <Text style={styles.gateActionTextOut}>Check Out</Text>
-                            </TouchableOpacity>
-                          )}
-                        </View>
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </View>
-            )}
 
             {/* SECTION 5: ACCOUNT SECURITY */}
             <TouchableOpacity
@@ -1034,7 +799,7 @@ export default function StaffPortalDashboardScreen() {
                   color: theme.colors.textPrimary,
                 }}
               >
-                Clean & Modern
+                Clean & Modern (Daylight)
               </Text>
               <Text
                 style={{
@@ -1044,7 +809,7 @@ export default function StaffPortalDashboardScreen() {
                   lineHeight: 16,
                 }}
               >
-                Bright, spacious surfaces with crisp elevation
+                Crisp ivory surfaces with institutional navy elevation
               </Text>
             </TouchableOpacity>
 
@@ -1077,7 +842,7 @@ export default function StaffPortalDashboardScreen() {
                   marginBottom: 6,
                 }}
               >
-                <Ionicons name="sparkles-outline" size={18} color={theme.colors.primary} />
+                <Ionicons name="moon-outline" size={18} color={theme.colors.primary} />
                 <Ionicons
                   name={
                     appearanceMode === 'GLASS_EXPERIENCE'
@@ -1099,7 +864,7 @@ export default function StaffPortalDashboardScreen() {
                   color: theme.colors.textPrimary,
                 }}
               >
-                Glass Experience
+                Midnight Glass (Dark)
               </Text>
               <Text
                 style={{
@@ -1109,103 +874,10 @@ export default function StaffPortalDashboardScreen() {
                   lineHeight: 16,
                 }}
               >
-                Translucent frosted floating bars & sheets
+                Deep obsidian canvas with luminous frosted glass cards
               </Text>
             </TouchableOpacity>
           </View>
-        </View>
-
-        {/* =====================================================================
-            PROGRESSIVE DISCLOSURE: ABOUT & SYSTEM ARCHITECTURE
-           ===================================================================== */}
-        <View
-          style={[
-            styles.sectionCard,
-            {
-              backgroundColor: theme.colors.surface,
-              borderColor: theme.colors.borderSubtle,
-              marginTop: 12,
-            },
-            theme.shadows.card,
-          ]}
-        >
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setAboutExpanded((prev) => !prev)}
-            style={styles.sectionHeaderBetween}
-          >
-            <View style={styles.sectionHeaderRow}>
-              <Ionicons
-                name="information-circle-outline"
-                size={20}
-                color={theme.colors.primary}
-              />
-              <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
-                About & System Architecture
-              </Text>
-            </View>
-            <Ionicons
-              name={aboutExpanded ? 'chevron-up' : 'chevron-down'}
-              size={18}
-              color={theme.colors.textMuted}
-            />
-          </TouchableOpacity>
-
-          {aboutExpanded && (
-            <View style={{ marginTop: 10, gap: 10 }}>
-              {[
-                {
-                  title: 'AI / NLP Campus Assistant',
-                  desc: 'Hybrid retrieval engine combining lexical search, semantic vector matching, and campus pathfinding to answer natural-language questions.',
-                },
-                {
-                  title: 'Hybrid SQL + Document Store',
-                  desc: 'Relational records manage faculty, departments, rooms, and visitor passes alongside vector indoor floor overlays.',
-                },
-                {
-                  title: 'Normalized Data Integrity',
-                  desc: 'Structured entity relationships ensure verified cabin assignments, multi-floor room hierarchies, and live status consistency.',
-                },
-                {
-                  title: 'Automated Campus Workflows',
-                  desc: 'Automated availability expiration, digital visitor gate pass generation, and audit logging.',
-                },
-                {
-                  title: 'Security & Role Governance',
-                  desc: 'OpenID Connect (PKCE), TOTP Multi-Factor Authentication, and Role-Based Access Control.',
-                },
-              ].map((item) => (
-                <View
-                  key={item.title}
-                  style={{
-                    backgroundColor: theme.colors.surfaceMuted,
-                    padding: 11,
-                    borderRadius: 11,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      fontWeight: '700',
-                      color: theme.colors.textPrimary,
-                    }}
-                  >
-                    {item.title}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      color: theme.colors.textSecondary,
-                      marginTop: 2,
-                      lineHeight: 17,
-                    }}
-                  >
-                    {item.desc}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
         </View>
 
         <View style={styles.footer}>

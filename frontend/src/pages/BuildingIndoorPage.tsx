@@ -36,6 +36,8 @@ export function BuildingIndoorPage() {
   const [roomOccupants, setRoomOccupants] = useState<FacultyMember[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [tileSearch, setTileSearch] = useState<string>('');
+  const [tileCategory, setTileCategory] = useState<string>('ALL');
 
   // Directory mode when no buildingId is selected
   useEffect(() => {
@@ -174,72 +176,149 @@ export function BuildingIndoorPage() {
         )}
 
         {!buildingId ? (
-          /* Building Directory Overview */
+          /* Building Tile Grid Overview (Box-Tile Fashion -> Click Tile for Dept Indoor Floors) */
           <div className="space-y-5">
-            <div>
-              <h1 className="text-2xl font-bold text-[#202938]">
-                Campus Building &amp; Floor Directory
-              </h1>
-              <p className="text-sm text-[#64748B] mt-1">
-                Select any campus building to explore its floors, indoor layouts, classrooms,
-                laboratories, and offices.
-              </p>
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-bold text-[#202938]">
+                  Indoor Navigation — Campus Building Tiles
+                </h1>
+                <p className="text-sm text-[#64748B] mt-1">
+                  Click any building box tile below to open each indoor floor, laboratory, and faculty cabin of that department.
+                </p>
+              </div>
+              <input
+                type="search"
+                value={tileSearch}
+                onChange={(e) => setTileSearch(e.target.value)}
+                placeholder="Search building tile (EEE, CSE, ECE, Admin...)"
+                className="w-full md:w-80 px-3.5 py-2 text-sm bg-white border border-[#CBD5E1] rounded-lg focus:border-[#27447E] outline-none"
+              />
+            </div>
+
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap gap-2">
+              {[
+                { key: 'ALL', label: 'All Buildings' },
+                { key: 'ACADEMIC_BLOCK', label: 'Academic Departments' },
+                { key: 'LABORATORY_COMPLEX', label: 'Labs & R&D Centres' },
+                { key: 'ADMIN_LIB', label: 'Admin & Library' },
+                { key: 'HOSTEL_AMENITY', label: 'Hostels & Auditoriums' },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setTileCategory(tab.key)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                    tileCategory === tab.key
+                      ? 'bg-[#27447E] text-white border-[#27447E]'
+                      : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#27447E]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             {loading ? (
               <div className="bg-white border border-[#E2E8F0] rounded-lg p-8 text-sm text-[#64748B]">
-                Loading campus buildings…
+                Loading campus building tiles…
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {buildings.map((b) => (
-                  <div
-                    key={b.building_id}
-                    className="bg-white border border-[#E2E8F0] rounded-lg p-5 flex flex-col justify-between hover:border-[#27447E] transition-colors"
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="px-2.5 py-0.5 rounded bg-[#EDF2FA] text-[#27447E] text-xs font-semibold">
-                          {b.building_code}
-                        </span>
-                        <VerificationBadge status={b.verification_status} />
-                      </div>
-                      <h2 className="text-base font-bold text-[#202938]">{b.building_name}</h2>
-                      <p className="text-xs text-[#64748B] leading-relaxed">
-                        {b.description || b.building_type.replace(/_/g, ' ')}
-                      </p>
-                    </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                {buildings
+                  .filter((b) => {
+                    if (b.building_code === 'GATE-MAIN') return false;
+                    if (tileCategory === 'ACADEMIC_BLOCK' && b.building_type !== 'ACADEMIC_BLOCK')
+                      return false;
+                    if (
+                      tileCategory === 'LABORATORY_COMPLEX' &&
+                      b.building_type !== 'LABORATORY_COMPLEX'
+                    )
+                      return false;
+                    if (
+                      tileCategory === 'ADMIN_LIB' &&
+                      b.building_type !== 'ADMINISTRATION' &&
+                      b.building_type !== 'LIBRARY'
+                    )
+                      return false;
+                    if (
+                      tileCategory === 'HOSTEL_AMENITY' &&
+                      b.building_type !== 'HOSTEL' &&
+                      b.building_type !== 'AUDITORIUM' &&
+                      b.building_type !== 'AMENITIES'
+                    )
+                      return false;
+                    const q = tileSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      b.building_name.toLowerCase().includes(q) ||
+                      b.building_code.toLowerCase().includes(q) ||
+                      b.building_type.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((b) => {
+                    const isEEE = b.building_code === 'EEE';
+                    return (
+                      <Link
+                        key={b.building_id}
+                        to={`/buildings/${b.building_id}`}
+                        className={`bg-white rounded-xl p-4 flex flex-col justify-between transition-all hover:shadow-md hover:-translate-y-0.5 group border ${
+                          isEEE
+                            ? 'border-2 border-[#27447E]'
+                            : 'border-[#E2E8F0] hover:border-[#27447E]'
+                        }`}
+                      >
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2.5 py-1 rounded-md bg-[#EDF2FA] text-[#27447E] text-xs font-bold">
+                              {b.building_code}
+                            </span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                              <Layers className="w-3 h-3" />
+                              {b.total_floors}F
+                            </span>
+                          </div>
 
-                    <div className="mt-5 pt-3.5 border-t border-[#E2E8F0] flex items-center justify-between gap-2">
-                      <span className="text-xs text-[#64748B]">
-                        {b.total_floors} {b.total_floors === 1 ? 'Floor' : 'Floors'}
-                        {b.public_rooms_count > 0
-                          ? ` • ${b.public_rooms_count} Listed Office${b.public_rooms_count === 1 ? '' : 's'}`
-                          : ''}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <Link
-                          to={`/map?building=${b.building_id}`}
-                          className="px-2.5 py-1.5 rounded border border-[#E2E8F0] text-xs font-medium text-[#202938] hover:bg-[#F5F7FA]"
-                        >
-                          Map
-                        </Link>
-                        <Link
-                          to={`/buildings/${b.building_id}`}
-                          className="px-3 py-1.5 rounded bg-[#27447E] text-white text-xs font-semibold hover:bg-[#1E3666]"
-                        >
-                          Explore Floors
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                          <div className="w-10 h-10 rounded-lg bg-[#F1F5F9] group-hover:bg-[#27447E] text-[#27447E] group-hover:text-white flex items-center justify-center transition-colors">
+                            <Building2 className="w-5 h-5" />
+                          </div>
+
+                          <div>
+                            <h2 className="text-sm sm:text-base font-bold text-[#202938] group-hover:text-[#27447E] line-clamp-2">
+                              {b.building_name}
+                            </h2>
+                            <p className="text-[11px] font-medium text-[#64748B] uppercase tracking-wide mt-1">
+                              {b.building_type.replace(/_/g, ' ')}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 pt-3 border-t border-[#F1F5F9] flex items-center justify-between text-xs font-semibold text-[#27447E]">
+                          <span>
+                            {isEEE
+                              ? 'GF • 1F • 2F (37 Rooms)'
+                              : `Open ${b.total_floors} Indoor Floor${b.total_floors === 1 ? '' : 's'}`}
+                          </span>
+                          <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                        </div>
+                      </Link>
+                    );
+                  })}
               </div>
             )}
           </div>
         ) : detail ? (
           /* Single Building & Indoor Floor-Plan View */
           <div className="space-y-6">
+            <div>
+              <Link
+                to="/buildings"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-[#CBD5E1] text-xs font-semibold text-[#27447E] hover:bg-[#EDF2FA]"
+              >
+                ← Back to All Building Tiles
+              </Link>
+            </div>
             {/* Building Header Card */}
             <div className="bg-white border border-[#E2E8F0] rounded-lg p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1.5">

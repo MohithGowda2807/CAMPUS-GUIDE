@@ -39,6 +39,7 @@ interface CampusLeafletMapProps {
   destinationPoint?: NavigationPoint | null;
   pickingTarget?: 'ORIGIN' | 'DESTINATION' | null;
   focusedStepCoord?: { lat: number; lng: number } | null;
+  liveNavCoord?: { lat: number; lng: number } | null;
   onSelectBuilding?: (building: Building) => void;
   onSelectFacility?: (facility: FacilityItem) => void;
   onPickMapLocation?: (
@@ -117,6 +118,7 @@ export function CampusLeafletMap({
   destinationPoint = null,
   pickingTarget = null,
   focusedStepCoord = null,
+  liveNavCoord = null,
   onSelectBuilding,
   onSelectFacility,
   onPickMapLocation,
@@ -273,6 +275,36 @@ export function CampusLeafletMap({
       });
     }
   }, [focusedStepCoord]);
+
+  // Render and pan smoothly to Live Navigation moving position along the route
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!liveNavCoord) {
+      if (userLocationMarkerRef.current) {
+        userLocationMarkerRef.current.remove();
+        userLocationMarkerRef.current = null;
+      }
+      return;
+    }
+    if (!userLocationMarkerRef.current) {
+      userLocationMarkerRef.current = L.circleMarker([liveNavCoord.lat, liveNavCoord.lng], {
+        radius: 9,
+        color: '#FFFFFF',
+        weight: 3,
+        fillColor: '#0F766E',
+        fillOpacity: 1,
+      })
+        .bindTooltip('Live Navigation Position', {
+          direction: 'top',
+          className: 'rvce-map-tooltip',
+        })
+        .addTo(map);
+    } else {
+      userLocationMarkerRef.current.setLatLng([liveNavCoord.lat, liveNavCoord.lng]);
+    }
+    map.panTo([liveNavCoord.lat, liveNavCoord.lng], { animate: true, duration: 0.35 });
+  }, [liveNavCoord]);
 
   // Render verified GeoJSON campus perimeter & clickable building footprints
   useEffect(() => {

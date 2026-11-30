@@ -155,6 +155,191 @@ export default function MapScreen() {
   const [focusedCoord, setFocusedCoord] = useState<{ lat: number; lng: number } | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Google Maps-Style Active Turn-by-Turn Live Navigation & Dynamic Movement State
+  const [liveNavActive, setLiveNavActive] = useState(false);
+  const [liveMoving, setLiveMoving] = useState(false);
+  const [liveSpeedMult, setLiveSpeedMult] = useState<1 | 3>(1);
+  const [livePointIdx, setLivePointIdx] = useState(0);
+  const [currentStepIdx, setCurrentStepIdx] = useState(0);
+
+  // Build dense interpolated waypoints (~3.5m apart) along activeRoute so location moves smoothly
+  const denseRouteTrack = useMemo(() => {
+    if (!activeRoute || !activeRoute.legs || activeRoute.legs.length === 0) return [];
+    const rawCoords: Array<[number, number]> = [];
+    for (const leg of activeRoute.legs) {
+      for (const pt of leg.coordinates) {
+        if (
+          rawCoords.length === 0 ||
+          Math.abs(rawCoords[rawCoords.length - 1][0] - pt[0]) > 1e-6 ||
+          Math.abs(rawCoords[rawCoords.length - 1][1] - pt[1]) > 1e-6
+        ) {
+          rawCoords.push([pt[0], pt[1]]);
+        }
+      }
+    }
+    if (rawCoords.length === 0) return [];
+
+    const toMeters = (lat1: number, lng1: number, lat2: number, lng2: number) => {
+      const R = 6371000;
+      const dLat = ((lat2 - lat1) * Math.PI) / 180;
+      const dLng = ((lng2 - lng1) * Math.PI) / 180;
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos((lat1 * Math.PI) / 180) *
+          Math.cos((lat2 * Math.PI) / 180) *
+          Math.sin(dLng / 2) *
+          Math.sin(dLng / 2);
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    const points: Array<{ lat: number; lng: number; cumDistM: number; stepIndex: number }> = [];
+    let cumDist = 0;
+    const steps = activeRoute.steps || [];
+
+    const findClosestStepIdx = (lat: number, lng: number, fallbackIdx: number) => {
+      if (steps.length === 0) return 0;
+      let bestIdx = fallbackIdx;
+      let bestD = Infinity;
+      for (let s = fallbackIdx; s < steps.length; s++) {
+        const d = toMeters(lat, lng, steps[s].lat, steps[s].lng);
+        if (d < bestD) {
+          bestD = d;
+          bestIdx = s;
+        }
+      }
+      return bestD < 28 ? bestIdx : fallbackIdx;
+    };
+
+    let runningStep = 0;
+    points.push({ lat: rawCoords[0][0], lng: rawCoords[0][1], cumDistM: 0, stepIndex: 0 });
+
+    for (let i = 1; i < rawCoords.length; i++) {
+      const [lat1, lng1] = rawCoords[i - 1];
+      const [lat2, lng2] = rawCoords[i];
+      const segLen = toMeters(lat1, lng1, lat2, lng2);
+      const subSegments = Math.max(1, Math.ceil(segLen / 3.5));
+      for (let k = 1; k <= subSegments; k++) {
+        const frac = k / subSegments;
+        const lat = lat1 + (lat2 - lat1) * frac;
+        const lng = lng1 + (lng2 - lng1) * frac;
+        cumDist += segLen / subSegments;
+        runningStep = findClosestStepIdx(lat, lng, runningStep);
+        points.push({ lat, lng, cumDistM: cumDist, stepIndex: runningStep });
+      }
+    }
+    return points;
+  }, [activeRoute]);
+
+  const startLiveNavigation = useCallback(() => {
+    if (!activeRoute || denseRouteTrack.length === 0) return;
+    setLiveNavActive(true);
+    setLiveMoving(true);
+    setLivePointIdx(0);
+    setCurrentStepIdx(0);
+    setShowSteps(true);
+    setRouteSheetCollapsed(false);
+    const first = denseRouteTrack[0];
+    setUserCoords({ lat: first.lat, lng: first.lng });
+    setFocusedCoord({ lat: first.lat, lng: first.lng });
+  }, [activeRoute, denseRouteTrack]);
+
+  const stopLiveNavigation = useCallback(() => {
+    setLiveNavActive(false);
+    setLiveMoving(false);
+    setLivePointIdx(0);
+    setCurrentStepIdx(0);
+  }, []);
+
+  // Reset live navigation when route changes
+  useEffect(() => {
+    stopLiveNavigation();
+  }, [activeRoute, stopLiveNavigation]);
+
+  // Dynamic Location Movement Timer (Simulates walking at ~1.5 m/s or vehicle at ~7 m/s along the route)
+  useEffect(() => {
+    if (!liveNavActive || !liveMoving || denseRouteTrack.length === 0) return;
+    const stepStride = (travelMode === 'VEHICLE' ? 2 : 1) * liveSpeedMult;
+    const timer = setInterval(() => {
+      setLivePointIdx((prev) => {
+        const next = Math.min(denseRouteTrack.length - 1, prev + stepStride);
+        const pt = denseRouteTrack[next];
+        if (pt) {
+          setUserCoords({ lat: pt.lat, lng: pt.lng });
+          setFocusedCoord({ lat: pt.lat, lng: pt.lng });
+          setCurrentStepIdx(pt.stepIndex);
+        }
+        if (next >= denseRouteTrack.length - 1) {
+          setLiveMoving(false);
+        }
+        return next;
+      });
+    }, 420);
+    return () => clearInterval(timer);
+  }, [liveNavActive, liveMoving, denseRouteTrack, travelMode, liveSpeedMult]);
+
+  // Also subscribe to real device GPS movement when liveNavActive is true
+  useEffect(() => {
+    if (!liveNavActive || denseRouteTrack.length === 0) return;
+    let sub: Location.LocationSubscription | null = null;
+    (async () => {
+      try {
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (status !== 'granted') return;
+        sub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.BestForNavigation,
+            timeInterval: 1500,
+            distanceInterval: 2,
+          },
+          (loc) => {
+            const { latitude, longitude } = loc.coords;
+            // Only snap if user is physically inside RVCE campus bounds
+            if (Math.abs(latitude - 12.92355) < 0.015 && Math.abs(longitude - 77.49985) < 0.015) {
+              let bestI = 0;
+              let bestDist = Infinity;
+              for (let i = 0; i < denseRouteTrack.length; i++) {
+                const d =
+                  Math.hypot(denseRouteTrack[i].lat - latitude, denseRouteTrack[i].lng - longitude) *
+                  111320;
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestI = i;
+                }
+              }
+              if (bestDist < 60) {
+                setLivePointIdx(bestI);
+                setCurrentStepIdx(denseRouteTrack[bestI].stepIndex);
+                setUserCoords({ lat: latitude, lng: longitude });
+              }
+            }
+          }
+        );
+      } catch {
+        // Ignore if GPS unavailable
+      }
+    })();
+    return () => {
+      if (sub) sub.remove();
+    };
+  }, [liveNavActive, denseRouteTrack]);
+
+  const liveProgressRatio = useMemo(() => {
+    if (!liveNavActive || denseRouteTrack.length <= 1) return 0;
+    return Math.min(1, livePointIdx / (denseRouteTrack.length - 1));
+  }, [liveNavActive, livePointIdx, denseRouteTrack.length]);
+
+  const liveRemainingMeters = useMemo(() => {
+    if (!activeRoute) return 0;
+    if (!liveNavActive) return activeRoute.total_distance_m;
+    return Math.max(0, Math.round(activeRoute.total_distance_m * (1 - liveProgressRatio)));
+  }, [activeRoute, liveNavActive, liveProgressRatio]);
+
+  const liveRemainingSeconds = useMemo(() => {
+    if (!activeRoute) return 0;
+    if (!liveNavActive) return activeRoute.total_duration_seconds;
+    return Math.max(0, Math.round(activeRoute.total_duration_seconds * (1 - liveProgressRatio)));
+  }, [activeRoute, liveNavActive, liveProgressRatio]);
+
   // Default Main Gate Origin
   const defaultGateOrigin = useMemo<NavigationPoint>(() => {
     const gate = buildings.find((x) => x.building_code === 'GATE-MAIN');
@@ -1030,6 +1215,71 @@ export default function MapScreen() {
                 </TouchableOpacity>
               </View>
             )}
+
+            {/* GOOGLE MAPS LIVE TURN-BY-TURN TOP GREEN MANEUVER BANNER */}
+            {liveNavActive && activeRoute && activeRoute.steps && activeRoute.steps.length > 0 && (
+              <View
+                style={{
+                  marginTop: 8,
+                  backgroundColor: '#0F766E',
+                  borderRadius: 14,
+                  padding: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <View
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    backgroundColor: 'rgba(255,255,255,0.18)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Ionicons
+                    name={getManeuverIcon(
+                      activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)]
+                    )}
+                    size={22}
+                    color="#FFFFFF"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: '#A7F3D0', fontSize: 10.5, fontWeight: '800' }}>
+                    {liveProgressRatio >= 0.99
+                      ? 'ARRIVED AT DESTINATION'
+                      : `STEP ${currentStepIdx + 1} OF ${activeRoute.steps.length} • ${
+                          travelMode === 'VEHICLE' ? 'VEHICLE NAV' : 'WALKING NAV'
+                        }`}
+                  </Text>
+                  <Text
+                    style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800', marginTop: 1 }}
+                    numberOfLines={2}
+                  >
+                    {
+                      activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)]
+                        .instruction
+                    }
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setLiveMoving((m) => !m)}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: 10,
+                  }}
+                >
+                  <Text style={{ color: '#0F766E', fontSize: 11.5, fontWeight: '800' }}>
+                    {liveMoving ? 'Pause' : liveProgressRatio >= 0.99 ? 'Done' : 'Resume'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         )}
       </SafeAreaView>
@@ -1093,11 +1343,26 @@ export default function MapScreen() {
                 <View style={{ flex: 1 }}>
                   <View style={styles.timeDistRow}>
                     <Text style={styles.routeTime}>
-                      {formatDuration(activeRoute.total_duration_seconds)}
+                      {formatDuration(liveRemainingSeconds)}
                     </Text>
                     <Text style={styles.routeDistBadge}>
-                      {formatDistance(activeRoute.total_distance_m)}
+                      {formatDistance(liveRemainingMeters)}
                     </Text>
+                    {liveNavActive && (
+                      <View
+                        style={{
+                          backgroundColor: '#DCFCE7',
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 99,
+                        }}
+                      >
+                        <Text style={{ color: '#15803D', fontSize: 10.5, fontWeight: '800' }}>
+                          {Math.round(liveProgressRatio * 100)}% •{' '}
+                          {travelMode === 'VEHICLE' ? '22 km/h' : '5.2 km/h'}
+                        </Text>
+                      </View>
+                    )}
                     {activeRoute.uses_steps && (
                       <View style={styles.stairsBadge}>
                         <Text style={styles.stairsBadgeText}>Includes Steps</Text>
@@ -1145,6 +1410,104 @@ export default function MapScreen() {
                 </View>
               </View>
 
+              {/* GOOGLE MAPS LIVE NAVIGATION CONTROLS & PROGRESS BAR */}
+              <View style={{ marginTop: 10, marginBottom: 4 }}>
+                {!liveNavActive ? (
+                  <TouchableOpacity
+                    activeOpacity={0.88}
+                    onPress={startLiveNavigation}
+                    style={{
+                      backgroundColor: '#0F766E',
+                      borderRadius: 13,
+                      paddingVertical: 12,
+                      paddingHorizontal: 14,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <Ionicons name="navigate-circle" size={20} color="#FFFFFF" />
+                    <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
+                      Start Live Step-by-Step Navigation (
+                      {travelMode === 'VEHICLE' ? 'Vehicle' : 'Walk'})
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    {/* Progress Bar */}
+                    <View
+                      style={{
+                        height: 7,
+                        backgroundColor: '#E2E8F0',
+                        borderRadius: 99,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: `${Math.round(liveProgressRatio * 100)}%`,
+                          height: '100%',
+                          backgroundColor: '#0F766E',
+                        }}
+                      />
+                    </View>
+
+                    {/* Live Controls Strip */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <TouchableOpacity
+                        onPress={() => setLiveMoving((m) => !m)}
+                        style={{
+                          flex: 1,
+                          backgroundColor: liveMoving ? '#FEF3C7' : '#DCFCE7',
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '800',
+                            color: liveMoving ? '#B45309' : '#15803D',
+                          }}
+                        >
+                          {liveMoving ? '⏸ Pause Movement' : '▶ Move Along Route'}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => setLiveSpeedMult((s) => (s === 1 ? 3 : 1))}
+                        style={{
+                          backgroundColor: '#EFF6FF',
+                          paddingHorizontal: 11,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#1D4ED8' }}>
+                          {liveSpeedMult}x Speed
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={stopLiveNavigation}
+                        style={{
+                          backgroundColor: '#FEE2E2',
+                          paddingHorizontal: 11,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#B91C1C' }}>
+                          Exit
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+              </View>
+
               {/* Expandable Turn-by-Turn Steps */}
               {!routeSheetCollapsed && activeRoute.steps && activeRoute.steps.length > 0 && (
                 <>
@@ -1153,12 +1516,17 @@ export default function MapScreen() {
                     onPress={() => setShowSteps((s) => !s)}
                   >
                     <Ionicons
-                      name={getManeuverIcon(activeRoute.steps[0])}
+                      name={getManeuverIcon(
+                        activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)]
+                      )}
                       size={17}
                       color={Colors.primary}
                     />
                     <Text style={styles.nextStepText} numberOfLines={1}>
-                      {activeRoute.steps[0].instruction}
+                      {
+                        activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)]
+                          .instruction
+                      }
                     </Text>
                     <Text style={styles.stepsCountBtn}>
                       {showSteps ? 'Hide Steps' : `Turn-by-Turn (${activeRoute.steps.length})`}
@@ -1167,33 +1535,64 @@ export default function MapScreen() {
 
                   {showSteps && (
                     <ScrollView style={styles.stepsList} nestedScrollEnabled>
-                      {activeRoute.steps.map((st, idx) => (
-                        <TouchableOpacity
-                          key={`step-${idx}`}
-                          style={styles.stepItem}
-                          onPress={() => setFocusedCoord({ lat: st.lat, lng: st.lng })}
-                        >
-                          <View
+                      {activeRoute.steps.map((st, idx) => {
+                        const isCurrentStep = liveNavActive && idx === currentStepIdx;
+                        const isPassedStep = liveNavActive && idx < currentStepIdx;
+                        return (
+                          <TouchableOpacity
+                            key={`step-${idx}`}
                             style={[
-                              styles.stepNumCircle,
-                              st.maneuver === 'ARRIVE' && { backgroundColor: '#FEF2F2' },
+                              styles.stepItem,
+                              isCurrentStep && {
+                                backgroundColor: '#ECFDF5',
+                                borderRadius: 10,
+                                paddingHorizontal: 8,
+                              },
+                              isPassedStep && { opacity: 0.5 },
                             ]}
+                            onPress={() => {
+                              setCurrentStepIdx(idx);
+                              setFocusedCoord({ lat: st.lat, lng: st.lng });
+                              setUserCoords({ lat: st.lat, lng: st.lng });
+                            }}
                           >
-                            <Ionicons
-                              name={getManeuverIcon(st)}
-                              size={13}
-                              color={st.maneuver === 'ARRIVE' ? '#DC2626' : Colors.primary}
-                            />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.stepInstruction}>{st.instruction}</Text>
-                            <Text style={styles.stepSub}>
-                              {st.path_type}
-                              {st.distance_m > 0 ? ` • ${Math.round(st.distance_m)} m` : ''}
-                            </Text>
-                          </View>
-                        </TouchableOpacity>
-                      ))}
+                            <View
+                              style={[
+                                styles.stepNumCircle,
+                                isCurrentStep && { backgroundColor: '#0F766E' },
+                                st.maneuver === 'ARRIVE' && { backgroundColor: '#FEF2F2' },
+                              ]}
+                            >
+                              <Ionicons
+                                name={getManeuverIcon(st)}
+                                size={13}
+                                color={
+                                  isCurrentStep
+                                    ? '#FFFFFF'
+                                    : st.maneuver === 'ARRIVE'
+                                    ? '#DC2626'
+                                    : Colors.primary
+                                }
+                              />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text
+                                style={[
+                                  styles.stepInstruction,
+                                  isCurrentStep && { color: '#0F766E', fontWeight: '800' },
+                                ]}
+                              >
+                                {st.instruction}
+                              </Text>
+                              <Text style={styles.stepSub}>
+                                {st.path_type}
+                                {st.distance_m > 0 ? ` • ${Math.round(st.distance_m)} m` : ''}
+                                {isCurrentStep ? ' • CURRENT STEP' : ''}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
                     </ScrollView>
                   )}
                 </>

@@ -56,6 +56,38 @@ const STOP_WORDS = new Set([
   'dr', 'mr', 'ms', 'mrs', 'please', 'pls', 'rvce',
 ]);
 
+const OFF_TOPIC_REGEX =
+  /\b(joke|poem|story|song|lyrics|movie|actor|actress|cricket|ipl|football|world\s*cup|weather|temperature|rain\s+today|capital\s+of|president\s+of|prime\s+minister|election|recipe|how\s+to\s+cook|pasta|biryani|pizza|burger|stock\s+market|bitcoin|crypto|write\s+a\s+code|python\s+program|java\s+code|leetcode|meaning\s+of\s+life|who\s+won\s+the|horoscope|astrology|girlfriend|boyfriend|marry\s+me|what\s+is\s+\d+\s*[\+\-\*\/])\b/i;
+
+const GREETING_REGEX =
+  /^\s*(hi|hello|hey|good\s+morning|good\s+afternoon|good\s+evening|who\s+are\s+you|what\s+can\s+you\s+do|help)\s*[!?.]*\s*$/i;
+
+const DEFAULT_SAFE_FALLBACK_ANSWER =
+  'I am the official **RVCE Campus Navigation & Directory Assistant**. That question appears to be unrelated to R. V. College of Engineering campus services (or did not match any verified building, laboratory, amenity, or faculty record).\n\n' +
+  'You can ask me about:\n' +
+  '• **Faculty Cabins & Availability** — *"Where is Dr. S. G. Srivani?"* or *"Who sits in EEE-104?"*\n' +
+  '• **Department Indoor Floors & Labs** — *"Show EEE First Floor rooms"* or *"Where is ABB Micro Grid Lab?"*\n' +
+  '• **Turn-by-Turn Campus Routes** — *"How do I walk from Main Gate to CSE Block?"*\n' +
+  '• **Campus Facilities** — *"Where is the 24x7 Medical Clinic, Cafeteria, or ATM?"*';
+
+function classifySpecialOrIrrelevantQuery(q: string): 'GREETING' | 'IRRELEVANT' | null {
+  const cleaned = q.trim();
+  if (cleaned.length < 2) return 'IRRELEVANT';
+  if (GREETING_REGEX.test(cleaned)) return 'GREETING';
+  if (OFF_TOPIC_REGEX.test(cleaned)) return 'IRRELEVANT';
+
+  const alphaOnly = cleaned.replace(/[^a-zA-Z]/g, '').toLowerCase();
+  if (alphaOnly.length < 2) return 'IRRELEVANT';
+  let vowels = 0;
+  for (const ch of alphaOnly) {
+    if ('aeiou'.includes(ch)) vowels++;
+  }
+  if (alphaOnly.length >= 5 && vowels === 0) return 'IRRELEVANT';
+  if (alphaOnly.length >= 8 && vowels / alphaOnly.length < 0.13) return 'IRRELEVANT';
+  if (/([a-z])\1{3,}/.test(alphaOnly)) return 'IRRELEVANT';
+  return null;
+}
+
 function tokenize(text: string): string[] {
   return text
     .toLowerCase()
@@ -303,7 +335,9 @@ function hybridSearchLocal(
     }
 
     const combined = bm25 * 0.14 + bestFuzzy * 0.85;
-    if (combined > 0.16) {
+    const hasLexical = bm25 > 0.4;
+    const hasStrongFuzzy = bestFuzzy >= 0.48;
+    if (combined >= 0.36 && (hasLexical || hasStrongFuzzy)) {
       scored.push({ doc, score: combined });
     }
   }
@@ -372,6 +406,37 @@ export function answerCampusQueryOffline(
   const t0 = Date.now();
   const qRaw = query.trim();
   const qLower = qRaw.toLowerCase();
+
+  const guardFlag = classifySpecialOrIrrelevantQuery(qRaw);
+  if (guardFlag === 'GREETING') {
+    return {
+      query: qRaw,
+      answer:
+        'Hello! I am the **RVCE Campus Navigation & Hybrid RAG Assistant**. Ask me where any professor sits, explore multi-floor indoor department rooms (Ground, 1st & 2nd Floors), locate cafeterias/ATMs/clinics, or request step-by-step walking & vehicle directions across campus.',
+      cards: [],
+      suggestions: [
+        'Who sits in EEE-104?',
+        'Where is Dr. C. Suresha?',
+        'How do I walk from Main Gate to CSE Block?',
+      ],
+      context_topic: '',
+      latency_ms: Date.now() - t0,
+    };
+  }
+  if (guardFlag === 'IRRELEVANT') {
+    return {
+      query: qRaw,
+      answer: DEFAULT_SAFE_FALLBACK_ANSWER,
+      cards: [],
+      suggestions: [
+        'Who sits in EEE-104?',
+        'Where is ABB Micro Grid Lab?',
+        'How do I walk from Main Gate to EEE Block?',
+      ],
+      context_topic: '',
+      latency_ms: Date.now() - t0,
+    };
+  }
 
   let effectiveQuery = qRaw;
   if (history && history.length > 0) {
@@ -585,8 +650,7 @@ export function answerCampusQueryOffline(
   if (retrieved.length === 0) {
     return {
       query: qRaw,
-      answer:
-        "I couldn't find an exact match for that. Try asking about any **professor** (e.g., *Dr. Sushmita Sarkar*, *Dr. C. Suresha*, *Dr. P. Nagaraju*), **cabin or lab** (*EEE-104*, *EEE-201*, *ABB Micro Grid Lab*), **campus amenity** (*canteen, ATM, medical clinic*), or **walking directions**.",
+      answer: DEFAULT_SAFE_FALLBACK_ANSWER,
       cards: [],
       suggestions: [
         'Who sits in EEE-104?',

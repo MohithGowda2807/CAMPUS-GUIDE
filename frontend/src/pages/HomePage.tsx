@@ -43,14 +43,8 @@ const QUICK_ACCESS_CARDS = [
     icon: Landmark,
   },
   {
-    title: 'Visitor Registration',
-    description: 'Pre-register a campus visit and obtain an official gate entry pass code.',
-    to: '/visitor-registration',
-    icon: UserCheck,
-  },
-  {
-    title: 'Building Directory',
-    description: 'Explore multi-floor academic blocks and interactive indoor floor layouts.',
+    title: 'Indoor Navigation',
+    description: 'Select any campus building tile to inspect its department floors, labs, and cabins.',
     to: '/buildings',
     icon: Building2,
   },
@@ -111,11 +105,11 @@ export function HomePage() {
                     Explore Campus Map
                   </Link>
                   <Link
-                    to="/visitor-registration"
+                    to="/buildings"
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-white text-[#27447E] border border-[#27447E] text-sm font-semibold hover:bg-[#EDF2FA] transition-colors"
                   >
-                    <UserCheck className="w-4 h-4" />
-                    Visitor Registration
+                    <Building2 className="w-4 h-4" />
+                    Indoor Floor Navigation
                   </Link>
                 </div>
               </div>

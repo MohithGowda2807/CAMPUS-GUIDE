@@ -35,19 +35,19 @@ export default function TabLayout() {
         tabBarBackground: isGlass
           ? () => (
               <BlurView
-                intensity={65}
-                tint="light"
+                intensity={70}
+                tint="dark"
                 style={[
                   StyleSheet.absoluteFill,
-                  { backgroundColor: 'rgba(255, 255, 255, 0.80)' },
+                  { backgroundColor: 'rgba(15, 23, 42, 0.88)' },
                 ]}
               />
             )
           : undefined,
         tabBarStyle: {
-          backgroundColor: isGlass ? 'rgba(255, 255, 255, 0.78)' : theme.colors.surface,
+          backgroundColor: isGlass ? 'rgba(15, 23, 42, 0.92)' : theme.colors.surface,
           borderTopColor: isGlass
-            ? 'rgba(255, 255, 255, 0.65)'
+            ? 'rgba(96, 165, 250, 0.25)'
             : theme.colors.borderSubtle,
           borderTopWidth: 1,
           height: 64,
