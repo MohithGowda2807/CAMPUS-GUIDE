@@ -2,7 +2,7 @@
   "expo": {
     "name": "RVCE Campus Navigator",
     "slug": "rvce-campus-navigator",
-    "version": "2.3.0",
+    "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "rvce-navigator",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "edu.rvce.campusguide",
-      "versionCode": 5,
+      "versionCode": 6,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundColor": "#27447E"

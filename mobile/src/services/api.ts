@@ -42,6 +42,8 @@ const API_BASE_STORAGE_KEY = 'rvce_mobile_api_base';
 // Default endpoints probed automatically when no custom URL is saved
 export const DEFAULT_MOBILE_API_URL = 'http://10.0.2.2:8000/api/v1';
 const AUTO_DISCOVERY_CANDIDATES = [
+  'https://rvce-campus-navigator.onrender.com/api/v1',
+  'https://campus-guide.onrender.com/api/v1',
   'http://10.0.2.2:8000/api/v1',
   'http://127.0.0.1:8000/api/v1',
   'http://192.168.1.7:8000/api/v1',
