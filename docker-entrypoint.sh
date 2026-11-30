@@ -27,18 +27,30 @@ if [ "$MYSQL_HOST" = "127.0.0.1" ] || [ "$MYSQL_HOST" = "localhost" ]; then
         --performance-schema=OFF \
         --max-connections=40 \
         --skip-log-bin \
-        --skip-name-resolve &
+        --log-bin-trust-function-creators=1 \
+        --sql-mode="STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION" &
 
-    echo "[Render Boot] Waiting for MySQL 8.0 socket to accept connections..."
+    echo "[Render Boot] Waiting for MySQL 8.0 UNIX socket to accept connections..."
     for i in $(seq 1 30); do
-        if mysqladmin --protocol=tcp -h 127.0.0.1 -P 3306 -u root ping >/dev/null 2>&1; then
+        if mysqladmin --socket=/var/run/mysqld/mysqld.sock -u root ping >/dev/null 2>&1; then
             echo "[Render Boot] MySQL 8.0 is online."
             break
         fi
         sleep 1
     done
 
-    mysql --protocol=tcp -h 127.0.0.1 -P 3306 -u root -e "ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY ''; ALTER USER 'root'@'127.0.0.1' IDENTIFIED WITH mysql_native_password BY ''; FLUSH PRIVILEGES;" >/dev/null 2>&1 || true
+    echo "[Render Boot] Configuring MySQL 8.0 TCP permissions for 127.0.0.1 and localhost..."
+    mysql --socket=/var/run/mysqld/mysqld.sock -u root <<'EOSQL'
+CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '';
+ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY '';
+GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;
+CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED BY '';
+ALTER USER 'root'@'%' IDENTIFIED BY '';
+GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION;
+ALTER USER 'root'@'localhost' IDENTIFIED BY '';
+GRANT ALL PRIVILEGES ON *.* TO 'root'@'localhost' WITH GRANT OPTION;
+FLUSH PRIVILEGES;
+EOSQL
 fi
 
 echo "[Render Boot] Provisioning 3NF schema & seeding 28 RVCE buildings, 339 faculty, and EEE 3-floor indoor GIS..."
