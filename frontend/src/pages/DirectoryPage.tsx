@@ -13,7 +13,9 @@ import {
 } from 'lucide-react';
 import { Footer } from '../components/Footer';
 import { Header } from '../components/Header';
+import { RvceAccessGate } from '../components/RvceAccessGate';
 import { AvailabilityBadge } from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
 import { campusApi } from '../services/api';
 import type { DepartmentItem, FacultyMember } from '../types/campus';
 
@@ -35,6 +37,7 @@ function formatCategoryLabel(cat?: string): string {
 }
 
 export function DirectoryPage() {
+  const { hasRvceInternalAccess, loading: authLoading } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get('tab') === 'departments' ? 'departments' : 'faculty';
 
@@ -75,6 +78,15 @@ export function DirectoryPage() {
     const start = (page - 1) * PAGE_SIZE;
     return faculty.slice(start, start + PAGE_SIZE);
   }, [faculty, page]);
+
+  if (!authLoading && !hasRvceInternalAccess) {
+    return (
+      <RvceAccessGate
+        featureTitle="RVCE Faculty & Department Directory"
+        featureDescription="Sign in with your official @rvce.edu.in Google account to search 339+ RVCE faculty members, designations, cabin locations, and live consultation availability."
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA]">

@@ -6,6 +6,7 @@ import {
   Compass,
   GraduationCap,
   Landmark,
+  Lock,
   MapPin,
   Search,
   UserCheck,
@@ -13,7 +14,9 @@ import {
 } from 'lucide-react';
 import { CampusLeafletMap } from '../components/CampusLeafletMap';
 import { Footer } from '../components/Footer';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { Header } from '../components/Header';
+import { useAuth } from '../context/AuthContext';
 import { campusApi } from '../services/api';
 import type { Building, FacilityItem, MapConfigResponse } from '../types/campus';
 
@@ -57,6 +60,7 @@ const QUICK_ACCESS_CARDS = [
 ];
 
 export function HomePage() {
+  const { hasRvceInternalAccess, ssoUser } = useAuth();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
   const [mapConfig, setMapConfig] = useState<MapConfigResponse | null>(null);
@@ -157,6 +161,18 @@ export function HomePage() {
                       Search
                     </button>
                   </form>
+
+                  {!hasRvceInternalAccess && (
+                    <div className="pt-3 border-t border-[#CBD5E1]/70 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#27447E]">
+                        <Lock className="w-3.5 h-3.5" />
+                        {ssoUser
+                          ? `Signed in as ${ssoUser.email} (Outdoor Navigation Only)`
+                          : 'RVCE Students & Faculty: Unlock Indoor Floor Maps & Faculty Directory'}
+                      </div>
+                      <GoogleSignInButton compact />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

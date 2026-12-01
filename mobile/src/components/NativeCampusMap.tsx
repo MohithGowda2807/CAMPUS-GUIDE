@@ -865,11 +865,21 @@ export const NativeCampusMap: React.FC<NativeCampusMapProps> = React.memo(
             </Marker>
           )}
 
-          {/* 8. Live User GPS Position Dot */}
+          {/* 8. Live User GPS Position Dot with Google Maps Rotating Directional Arrow */}
           {userCoords && (
             <Marker id="user-gps-pin" lngLat={[userCoords.lng, userCoords.lat]} anchor="center">
-              <View pointerEvents="none" style={styles.gpsHalo}>
-                <View style={styles.gpsDot} />
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.gpsHalo,
+                  typeof userHeadingDeg === 'number' && !Number.isNaN(userHeadingDeg)
+                    ? { transform: [{ rotate: `${Math.round(userHeadingDeg)}deg` }] }
+                    : null,
+                ]}
+              >
+                <View style={styles.gpsDot}>
+                  <Ionicons name="navigate" size={10} color="#FFFFFF" style={{ transform: [{ rotate: '-45deg' }] }} />
+                </View>
               </View>
             </Marker>
           )}
@@ -1091,20 +1101,22 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   gpsHalo: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: 'rgba(37, 99, 235, 0.24)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   gpsDot: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: '#2563EB',
     borderWidth: 2.5,
     borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   floatingControls: {
     position: 'absolute',

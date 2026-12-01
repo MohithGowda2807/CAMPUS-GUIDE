@@ -4,6 +4,7 @@ import {
   Building2,
   ExternalLink,
   LayoutDashboard,
+  Lock,
   LogIn,
   LogOut,
   MapPin,
@@ -17,6 +18,7 @@ import {
   subscribeConnectionState,
   type ConnectionState,
 } from '../services/api';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { ServerSettingsModal } from './ServerSettingsModal';
 
 interface HeaderProps {
@@ -24,19 +26,20 @@ interface HeaderProps {
 }
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Home', end: true },
-  { to: '/map', label: 'Campus Map', end: false },
-  { to: '/buildings', label: 'Indoor Navigation', end: false },
-  { to: '/guide', label: 'Campus Guide AI', end: false },
-  { to: '/directory', label: 'Directory', end: false },
-  { to: '/facilities', label: 'Facilities', end: false },
+  { to: '/', label: 'Home', end: true, rvceOnly: false },
+  { to: '/map', label: 'Campus Map', end: false, rvceOnly: false },
+  { to: '/buildings', label: 'Indoor Floors', end: false, rvceOnly: true },
+  { to: '/guide', label: 'AI Guide', end: false, rvceOnly: false },
+  { to: '/directory', label: 'Faculty', end: false, rvceOnly: true },
+  { to: '/facilities', label: 'Facilities', end: false, rvceOnly: false },
 ];
 
 export function Header({ compact = false }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [googleModalOpen, setGoogleModalOpen] = useState(false);
   const [connState, setConnState] = useState<ConnectionState>(getConnectionState());
-  const { user, logout } = useAuth();
+  const { user, ssoUser, hasRvceInternalAccess, logout } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -85,24 +88,24 @@ export function Header({ compact = false }: HeaderProps) {
 
       {/* Main Institutional Navigation Header */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className={`flex items-center justify-between gap-4 ${compact ? 'h-16' : 'h-20'}`}>
+        <div className={`flex items-center justify-between gap-3 ${compact ? 'h-16' : 'h-20'}`}>
           {/* Authentic RVCE Emblem & Portal Identity */}
           <Link
             to="/"
-            className="flex items-center gap-3.5 min-w-0 group"
+            className="flex items-center gap-3 min-w-0 group"
             onClick={() => setMobileOpen(false)}
           >
             <img
               src="/assets/rvce-crest.png"
               alt="RV College of Engineering Official Emblem"
-              className={`${compact ? 'h-11 w-11' : 'h-13 w-13'} object-contain shrink-0`}
+              className={`${compact ? 'h-10 w-10' : 'h-12 w-12'} object-contain shrink-0`}
             />
             <div className="min-w-0">
               <div className="text-base sm:text-lg font-bold text-[#202938] leading-tight tracking-tight group-hover:text-[#27447E] transition-colors truncate">
                 RV College of Engineering<sup className="text-xs font-semibold">®</sup>
               </div>
-              <div className="text-xs sm:text-[13px] font-medium text-[#64748B] truncate">
-                Campus Navigation &amp; Indoor GIS Directory
+              <div className="text-xs font-medium text-[#64748B] truncate">
+                Campus Navigation &amp; Indoor GIS
               </div>
             </div>
           </Link>
@@ -115,74 +118,121 @@ export function Header({ compact = false }: HeaderProps) {
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                  `inline-flex items-center gap-1 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
                     isActive
                       ? 'bg-[#EDF2FA] text-[#27447E] font-semibold'
                       : 'text-[#202938] hover:bg-[#F5F7FA] hover:text-[#27447E]'
                   }`
                 }
               >
-                {item.label}
+                <span>{item.label}</span>
+                {item.rvceOnly && !hasRvceInternalAccess && (
+                  <Lock className="w-3 h-3 text-[#64748B]" />
+                )}
               </NavLink>
             ))}
           </nav>
 
-          {/* Connection Status Pill & Staff Portal / Login Controls */}
+          {/* Google SSO / Staff Portal / Status Controls */}
           <div className="flex items-center gap-2 shrink-0">
             {/* Server Connection Badge */}
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+              className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
                 connState === 'ONLINE'
                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                   : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
               }`}
-              title="Click to check or change backend connection settings"
+              title="Backend connection settings"
             >
               <span
                 className={`w-2 h-2 rounded-full ${
                   connState === 'ONLINE' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
                 }`}
               />
-              <span className="hidden sm:inline">
-                {connState === 'ONLINE' ? 'Server Online' : 'Offline Cache'}
-              </span>
-              <span className="sm:hidden">
-                {connState === 'ONLINE' ? 'Live' : 'Offline'}
-              </span>
+              <span>{connState === 'ONLINE' ? 'Live' : 'Offline'}</span>
             </button>
 
-            <div className="hidden lg:flex items-center gap-2.5">
+            <div className="hidden lg:flex items-center gap-2">
               {user ? (
                 <>
                   <Link
                     to="/portal"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-sm font-semibold bg-[#27447E] text-white hover:bg-[#1E3666] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold bg-[#27447E] text-white hover:bg-[#1E3666] transition-colors"
                   >
-                    <LayoutDashboard className="w-4 h-4" />
+                    <LayoutDashboard className="w-3.5 h-3.5" />
                     Staff Portal
                   </Link>
                   <button
                     type="button"
                     onClick={handleLogout}
-                    title={`Sign out (${user.username})`}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-sm font-medium border border-[#E2E8F0] text-[#202938] hover:bg-[#F5F7FA] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-md text-xs font-medium border border-[#E2E8F0] text-[#202938] hover:bg-[#F5F7FA] cursor-pointer"
                   >
-                    <LogOut className="w-4 h-4 text-[#64748B]" />
+                    <LogOut className="w-3.5 h-3.5 text-[#64748B]" />
                     Sign Out
                   </button>
                 </>
+              ) : ssoUser ? (
+                <div className="flex items-center gap-2">
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold border ${
+                      ssoUser.is_rvce_member
+                        ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                        : 'bg-amber-50 text-amber-900 border-amber-200'
+                    }`}
+                  >
+                    {ssoUser.picture ? (
+                      <img
+                        src={ssoUser.picture}
+                        alt=""
+                        className="w-4 h-4 rounded-full object-cover"
+                      />
+                    ) : (
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                    )}
+                    <span className="max-w-[140px] truncate">{ssoUser.email}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-[#E2E8F0] text-[#202938] hover:bg-[#F5F7FA] cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5 text-[#64748B]" />
+                    Sign Out
+                  </button>
+                </div>
               ) : (
-                <Link
-                  to="/login"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-sm font-semibold border border-[#27447E] text-[#27447E] hover:bg-[#EDF2FA] transition-colors"
-                >
-                  <LogIn className="w-4 h-4" />
-                  Staff Login
-                </Link>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setGoogleModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold bg-[#27447E] text-white hover:bg-[#1E3666] transition-colors cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    Sign in with Google
+                  </button>
+                  <Link
+                    to="/login"
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-md text-xs font-semibold border border-[#CBD5E1] text-[#202938] hover:bg-[#F5F7FA] transition-colors"
+                  >
+                    Staff
+                  </Link>
+                </>
               )}
             </div>
+
+            {/* Mobile Sign-In Quick Pill */}
+            {!user && !ssoUser && (
+              <button
+                type="button"
+                onClick={() => setGoogleModalOpen(true)}
+                className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#27447E] text-white text-xs font-semibold cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                Sign In
+              </button>
+            )}
 
             {/* Mobile Menu Toggle */}
             <button
@@ -197,6 +247,44 @@ export function Header({ compact = false }: HeaderProps) {
           </div>
         </div>
       </div>
+
+      {/* Google SSO Modal */}
+      {googleModalOpen && (
+        <div className="fixed inset-0 z-[2000] bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-xl border border-[#E2E8F0] shadow-xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[#202938]">
+                  Sign in with Google — RVCE Portal
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Sign in with your <strong>@rvce.edu.in</strong> email to unlock Indoor Building
+                  Floor Plans &amp; Faculty Directory.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGoogleModalOpen(false)}
+                className="p-1 rounded hover:bg-[#F5F7FA] text-[#64748B] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <GoogleSignInButton
+              onSuccess={() => {
+                setGoogleModalOpen(false);
+                setMobileOpen(false);
+              }}
+            />
+
+            <div className="pt-2 border-t border-[#E2E8F0] text-[11px] text-[#64748B]">
+              Non-RVCE accounts or guests can close this dialog and freely use{' '}
+              <strong>Outdoor Campus Map &amp; Live GPS Navigation</strong>.
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Backend Settings Dialog */}
       <ServerSettingsModal
@@ -214,14 +302,19 @@ export function Header({ compact = false }: HeaderProps) {
               end={item.end}
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>
-                `block px-3 py-2.5 rounded-md text-sm font-medium ${
+                `flex items-center justify-between px-3 py-2.5 rounded-md text-sm font-medium ${
                   isActive
                     ? 'bg-[#EDF2FA] text-[#27447E] font-semibold'
                     : 'text-[#202938] hover:bg-[#F5F7FA]'
                 }`
               }
             >
-              {item.label}
+              <span>{item.label}</span>
+              {item.rvceOnly && !hasRvceInternalAccess && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
+                  <Lock className="w-3 h-3" /> @rvce.edu.in
+                </span>
+              )}
             </NavLink>
           ))}
           <div className="pt-2 mt-2 border-t border-[#E2E8F0] flex flex-col gap-2">
@@ -248,15 +341,50 @@ export function Header({ compact = false }: HeaderProps) {
                   Sign Out
                 </button>
               </>
+            ) : ssoUser ? (
+              <>
+                <div className="px-3 py-1.5 text-xs text-[#64748B] flex items-center justify-between">
+                  <span className="truncate font-medium text-[#202938]">{ssoUser.email}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      ssoUser.is_rvce_member
+                        ? 'bg-emerald-50 text-emerald-800'
+                        : 'bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {ssoUser.is_rvce_member ? 'RVCE Full' : 'Public Nav'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md text-sm font-medium border border-[#E2E8F0] text-[#202938]"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Sign Out
+                </button>
+              </>
             ) : (
-              <Link
-                to="/login"
-                onClick={() => setMobileOpen(false)}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-md text-sm font-semibold bg-[#27447E] text-white"
-              >
-                <LogIn className="w-4 h-4" />
-                Staff Login
-              </Link>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    setGoogleModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-md text-sm font-semibold bg-[#27447E] text-white"
+                >
+                  <LogIn className="w-4 h-4" />
+                  Sign in with Google (@rvce.edu.in)
+                </button>
+                <Link
+                  to="/login"
+                  onClick={() => setMobileOpen(false)}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md text-sm font-semibold border border-[#CBD5E1] text-[#202938]"
+                >
+                  Staff Portal Login (2FA)
+                </Link>
+              </>
             )}
           </div>
         </div>

@@ -68,12 +68,12 @@ export interface NavigationConfig {
 export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
   walkingSpeedMps: 1.25,
   vehicleSpeedMps: 4.45,
-  offRouteThresholdM: 28,
-  offRoutePersistenceCount: 3,
-  rerouteCooldownMs: 8000,
+  offRouteThresholdM: 16,
+  offRoutePersistenceCount: 2,
+  rerouteCooldownMs: 3500,
   arrivalThresholdM: 16,
   arrivalPersistenceCount: 2,
-  minMovementThresholdM: 2.5,
+  minMovementThresholdM: 2.0,
   maxAcceptableAccuracyM: 65,
   maxStaleFixAgeMs: 20000,
 };
@@ -191,6 +191,24 @@ export function computeBearingDeg(lat1: number, lng1: number, lat2: number, lng2
   const y = Math.sin(dl) * Math.cos(p2);
   const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
   return (((Math.atan2(y, x) * 180) / Math.PI) + 360.0) % 360.0;
+}
+
+/**
+ * Circular low-pass filter for compass/GPS heading (handles 359° <-> 0° wraparound smoothly
+ * so the Google Maps directional arrow glides cleanly when tilting or turning the phone).
+ */
+export function smoothHeadingDegrees(
+  prevDeg: number | null,
+  nextDeg: number,
+  alpha = 0.35
+): number {
+  const normNext = ((nextDeg % 360) + 360) % 360;
+  if (prevDeg === null || Number.isNaN(prevDeg)) return normNext;
+  const normPrev = ((prevDeg % 360) + 360) % 360;
+  let diff = normNext - normPrev;
+  if (diff > 180) diff -= 360;
+  if (diff < -180) diff += 360;
+  return (((normPrev + alpha * diff) % 360) + 360) % 360;
 }
 
 export function projectToSegmentMeters(
@@ -518,24 +536,51 @@ function buildSnapshotFromProgress(
   const currentCompiledStep = compiled.steps[activeStepIdx];
   const nextCompiledStep =
     activeStepIdx + 1 < compiled.steps.length ? compiled.steps[activeStepIdx + 1] : null;
+  const afterNextCompiledStep =
+    activeStepIdx + 2 < compiled.steps.length ? compiled.steps[activeStepIdx + 2] : null;
 
-  const currentInstruction =
-    tracker.state === 'ARRIVED'
-      ? `Arrived at ${compiled.route.to.label}`
-      : currentCompiledStep?.step.instruction || `Continue toward ${compiled.route.to.label}`;
+  const distPastCurrentStepStart = currentCompiledStep
+    ? Math.max(0, travelledM - currentCompiledStep.startDistanceM)
+    : 0;
+  const rawDistToNextTurn = currentCompiledStep
+    ? Math.max(0, Math.round(currentCompiledStep.endDistanceM - travelledM))
+    : Math.round(remainingM);
+
+  // Google Maps-style dynamic top banner logic:
+  // 1. When within 35m of the upcoming turn (or after walking >15m past the previous turn),
+  //    promote the UPCOMING maneuver to the primary top banner so it never feels static!
+  const promoteUpcomingTurn =
+    tracker.state !== 'ARRIVED' &&
+    Boolean(nextCompiledStep) &&
+    (rawDistToNextTurn <= 35 || (distPastCurrentStepStart >= 15 && activeStepIdx > 0));
+
+  const primaryStep = promoteUpcomingTurn ? nextCompiledStep : currentCompiledStep;
+  const secondaryStep = promoteUpcomingTurn ? afterNextCompiledStep : nextCompiledStep;
+
+  let currentInstruction: string;
+  if (tracker.state === 'ARRIVED') {
+    currentInstruction = `Arrived at ${compiled.route.to.label}`;
+  } else if (promoteUpcomingTurn && nextCompiledStep) {
+    currentInstruction = nextCompiledStep.step.instruction;
+  } else if (distPastCurrentStepStart >= 15 && currentCompiledStep && nextCompiledStep) {
+    currentInstruction = `Continue straight toward ${nextCompiledStep.step.instruction.replace(
+      /^(Turn (left|right)|Slight (left|right)|Continue|Head \w+)\s+(onto|on|toward)?\s*/i,
+      ''
+    )}`;
+  } else {
+    currentInstruction =
+      currentCompiledStep?.step.instruction || `Continue toward ${compiled.route.to.label}`;
+  }
+
   const currentManeuver: RouteStep['maneuver'] =
     tracker.state === 'ARRIVED'
       ? 'ARRIVE'
-      : currentCompiledStep?.step.maneuver || 'CONTINUE';
+      : primaryStep?.step.maneuver || 'CONTINUE';
   const nextInstruction =
-    tracker.state === 'ARRIVED' ? null : nextCompiledStep?.step.instruction || null;
+    tracker.state === 'ARRIVED' ? null : secondaryStep?.step.instruction || null;
 
   const distanceToNextStepM =
-    tracker.state === 'ARRIVED'
-      ? 0
-      : currentCompiledStep
-      ? Math.max(0, Math.round(currentCompiledStep.endDistanceM - travelledM))
-      : Math.round(remainingM);
+    tracker.state === 'ARRIVED' ? 0 : rawDistToNextTurn;
 
   const split = splitRouteAtProgress(compiled, travelledM);
 
@@ -1024,29 +1069,32 @@ export function updateNavigationWithGpsFix(
 
   const deviationM = bestProj.distM;
 
-  // 7. Off-Route Detection with Accuracy Compensation & Persistence
+  // 7. Fast & Accurate Off-Route Detection with Hysteresis (never gets stuck hovering at threshold)
   const modeBaseOffRoute =
     compiled.route.mode === 'VEHICLE'
-      ? Math.max(38, config.offRouteThresholdM)
+      ? Math.max(26, config.offRouteThresholdM)
       : config.offRouteThresholdM;
-  const effectiveOffRouteLimitM = Math.max(modeBaseOffRoute, 1.15 * accuracyM);
+  const effectiveOffRouteLimitM = Math.max(modeBaseOffRoute, 1.05 * accuracyM);
+  const backOnRouteLimitM = Math.max(11, modeBaseOffRoute * 0.68);
 
   let shouldTriggerReroute = false;
   let statusMessage: string | null = null;
 
   if (deviationM > effectiveOffRouteLimitM) {
-    tracker.consecutiveOffRouteCount += 1;
+    // Severe clear deviation (> 24m with accurate GPS) counts double so reroute triggers almost immediately
+    const increment = deviationM >= 24 && accuracyM <= 15 ? 2 : 1;
+    tracker.consecutiveOffRouteCount += increment;
     if (tracker.consecutiveOffRouteCount >= config.offRoutePersistenceCount) {
       tracker.state = 'OFF_ROUTE';
       const cooldownElapsed = nowMs - tracker.lastRerouteTimestampMs >= config.rerouteCooldownMs;
       shouldTriggerReroute = cooldownElapsed;
       statusMessage = shouldTriggerReroute
-        ? "You're off route. Recalculating…"
-        : `Off route by ${Math.round(deviationM)} m. Return to pathway or wait for reroute.`;
+        ? "You're off route. Recalculating fastest path…"
+        : `Off route by ${Math.round(deviationM)} m. Recalculating shortly…`;
     } else {
-      statusMessage = `GPS deviation (${Math.round(deviationM)} m). Verifying route alignment…`;
+      statusMessage = `Off route (${Math.round(deviationM)} m). Confirming reroute…`;
     }
-  } else {
+  } else if (deviationM <= backOnRouteLimitM) {
     tracker.consecutiveOffRouteCount = 0;
     if (tracker.state === 'OFF_ROUTE') {
       tracker.state = 'NAVIGATING';

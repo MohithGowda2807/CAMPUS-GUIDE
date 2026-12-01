@@ -29,6 +29,28 @@ import {
 
 const API_BASE_STORAGE_KEY = 'rvce_api_base_url';
 const TOKEN_STORAGE_KEY = 'rvce_navigator_token';
+const SSO_TOKEN_STORAGE_KEY = 'rvce_google_sso_token';
+
+export interface GoogleSsoProfile {
+  email: string;
+  name: string;
+  picture?: string | null;
+  is_rvce_member: boolean;
+  access_tier: 'RVCE_FULL' | 'PUBLIC_NAV_ONLY';
+  auth_provider: string;
+}
+
+export function getStoredSsoToken(): string | null {
+  return localStorage.getItem(SSO_TOKEN_STORAGE_KEY);
+}
+
+export function setStoredSsoToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem(SSO_TOKEN_STORAGE_KEY, token);
+  } else {
+    localStorage.removeItem(SSO_TOKEN_STORAGE_KEY);
+  }
+}
 
 // Default remote cloud tunnel URL if configured (can be overridden anytime in the app UI)
 export const DEFAULT_REMOTE_TUNNEL_URL = 'https://rvce-campus.trycloudflare.com/api/v1';
@@ -572,6 +594,38 @@ export const campusApi = {
       setStoredToken(null);
       throw err;
     }
+  },
+
+  getGoogleSsoConfig: () =>
+    request<{
+      google_client_id: string;
+      google_gis_enabled: boolean;
+      allowed_domain: string;
+    }>('/auth/google-sso/config', undefined, 5000),
+
+  verifyGoogleSso: async (payload: { id_token?: string; email?: string; name?: string }) => {
+    const res = await request<{
+      access_token: string;
+      token_type: string;
+      sso_user: GoogleSsoProfile;
+    }>('/auth/google-sso/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    setStoredSsoToken(res.access_token);
+    return res;
+  },
+
+  getGoogleSsoMe: async (): Promise<GoogleSsoProfile> => {
+    const ssoToken = getStoredSsoToken();
+    if (!ssoToken) throw new Error('Not signed in');
+    return request<GoogleSsoProfile>('/auth/google-sso/me', {
+      headers: { Authorization: `Bearer ${ssoToken}` },
+    });
+  },
+
+  logoutGoogleSso: () => {
+    setStoredSsoToken(null);
   },
 
   logout: async () => {

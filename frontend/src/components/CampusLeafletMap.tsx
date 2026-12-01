@@ -7,6 +7,7 @@ import type {
   FacilityItem,
   GeoGeometry,
   NavigationPoint,
+  RouteLeg,
 } from '../types/campus';
 
 const DEFAULT_RVCE_LAT = 12.92355;
@@ -40,6 +41,10 @@ interface CampusLeafletMapProps {
   pickingTarget?: 'ORIGIN' | 'DESTINATION' | null;
   focusedStepCoord?: { lat: number; lng: number } | null;
   liveNavCoord?: { lat: number; lng: number } | null;
+  liveHeadingDeg?: number | null;
+  travelledCoordinates?: Array<[number, number]>;
+  remainingLegs?: RouteLeg[];
+  isNavigating?: boolean;
   onSelectBuilding?: (building: Building) => void;
   onSelectFacility?: (facility: FacilityItem) => void;
   onPickMapLocation?: (
@@ -104,6 +109,42 @@ function createEndpointIcon(kind: 'ORIGIN' | 'DESTINATION'): L.DivIcon {
   });
 }
 
+function createGmapsCompassArrowIcon(headingDeg: number | null): L.DivIcon {
+  const rot = typeof headingDeg === 'number' && !Number.isNaN(headingDeg) ? headingDeg : 0;
+  const hasHeading = typeof headingDeg === 'number' && !Number.isNaN(headingDeg);
+  const html = `
+    <div style="
+      width: 64px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform: rotate(${rot.toFixed(1)}deg);
+      transition: transform 180ms linear;
+      pointer-events: none;
+    ">
+      <svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id="rvceConeGrad" cx="50%" cy="62%" r="50%">
+            <stop offset="0%" stop-color="#2563EB" stop-opacity="0.48"/>
+            <stop offset="100%" stop-color="#2563EB" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        ${hasHeading ? `<path d="M32 32 L14 6 A28 28 0 0 1 50 6 Z" fill="url(#rvceConeGrad)"/>` : ''}
+        <circle cx="32" cy="32" r="14" fill="rgba(37, 99, 235, 0.22)"/>
+        <circle cx="32" cy="32" r="10.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.5"/>
+        <path d="M32 23.5 L36.8 35.5 L32 33.2 L27.2 35.5 Z" fill="#FFFFFF"/>
+      </svg>
+    </div>
+  `;
+  return L.divIcon({
+    html,
+    className: 'rvce-gmaps-nav-arrow',
+    iconSize: [64, 64],
+    iconAnchor: [32, 32],
+  });
+}
+
 export function CampusLeafletMap({
   center,
   tileUrl = DEFAULT_TILE_URL,
@@ -119,6 +160,10 @@ export function CampusLeafletMap({
   pickingTarget = null,
   focusedStepCoord = null,
   liveNavCoord = null,
+  liveHeadingDeg = null,
+  travelledCoordinates = [],
+  remainingLegs = [],
+  isNavigating = false,
   onSelectBuilding,
   onSelectFacility,
   onPickMapLocation,
@@ -132,7 +177,7 @@ export function CampusLeafletMap({
   const geoLayerRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
-  const userLocationMarkerRef = useRef<L.CircleMarker | null>(null);
+  const userLocationMarkerRef = useRef<L.Marker | L.CircleMarker | null>(null);
   const syncedCenterRef = useRef<boolean>(false);
 
   const pickingTargetRef = useRef(pickingTarget);
@@ -276,7 +321,7 @@ export function CampusLeafletMap({
     }
   }, [focusedStepCoord]);
 
-  // Render and pan smoothly to Live Navigation moving position along the route
+  // Render and pan smoothly to Live Navigation moving position with Google Maps rotating compass arrow
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -287,24 +332,22 @@ export function CampusLeafletMap({
       }
       return;
     }
-    if (!userLocationMarkerRef.current) {
-      userLocationMarkerRef.current = L.circleMarker([liveNavCoord.lat, liveNavCoord.lng], {
-        radius: 9,
-        color: '#FFFFFF',
-        weight: 3,
-        fillColor: '#0F766E',
-        fillOpacity: 1,
-      })
-        .bindTooltip('Live Navigation Position', {
-          direction: 'top',
-          className: 'rvce-map-tooltip',
-        })
-        .addTo(map);
+    const icon = createGmapsCompassArrowIcon(liveHeadingDeg);
+    if (!userLocationMarkerRef.current || !(userLocationMarkerRef.current instanceof L.Marker)) {
+      if (userLocationMarkerRef.current) {
+        userLocationMarkerRef.current.remove();
+      }
+      userLocationMarkerRef.current = L.marker([liveNavCoord.lat, liveNavCoord.lng], {
+        icon,
+        zIndexOffset: 1500,
+        interactive: false,
+      }).addTo(map);
     } else {
       userLocationMarkerRef.current.setLatLng([liveNavCoord.lat, liveNavCoord.lng]);
+      userLocationMarkerRef.current.setIcon(icon);
     }
     map.panTo([liveNavCoord.lat, liveNavCoord.lng], { animate: true, duration: 0.35 });
-  }, [liveNavCoord]);
+  }, [liveNavCoord, liveHeadingDeg]);
 
   // Render verified GeoJSON campus perimeter & clickable building footprints
   useEffect(() => {
@@ -388,8 +431,24 @@ export function CampusLeafletMap({
     rLayer.clearLayers();
     const boundsPoints: L.LatLngExpression[] = [];
 
-    if (activeRoute) {
-      for (const leg of activeRoute.legs) {
+    if (isNavigating && travelledCoordinates && travelledCoordinates.length >= 2) {
+      L.polyline(travelledCoordinates, {
+        color: '#94A3B8',
+        weight: 6,
+        opacity: 0.78,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+      }).addTo(rLayer);
+    }
+
+    const legsToDraw =
+      isNavigating && remainingLegs && remainingLegs.length > 0
+        ? remainingLegs
+        : activeRoute?.legs || [];
+
+    if (activeRoute && legsToDraw.length > 0) {
+      for (const leg of legsToDraw) {
         if (!leg.coordinates || leg.coordinates.length < 2) continue;
         for (const pt of leg.coordinates) {
           boundsPoints.push([pt[0], pt[1]]);
@@ -474,11 +533,11 @@ export function CampusLeafletMap({
       boundsPoints.push([destinationPoint.lat, destinationPoint.lng]);
     }
 
-    if (activeRoute && boundsPoints.length >= 2) {
+    if (activeRoute && !isNavigating && boundsPoints.length >= 2) {
       const bounds = L.latLngBounds(boundsPoints);
       map.fitBounds(bounds, { padding: [54, 54], maxZoom: 18 });
     }
-  }, [activeRoute, originPoint, destinationPoint]);
+  }, [activeRoute, originPoint, destinationPoint, isNavigating, travelledCoordinates, remainingLegs]);
 
   // Render Building & Outdoor Facility Markers
   useEffect(() => {

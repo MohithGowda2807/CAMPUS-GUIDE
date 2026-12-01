@@ -95,12 +95,19 @@ function formatDuration(seconds: number): string {
 }
 
 function getManeuverIcon(step: RouteStep): keyof typeof Ionicons.glyphMap {
-  if (step.maneuver === 'ARRIVE') return 'location';
-  if (step.maneuver === 'TURN_LEFT' || step.maneuver === 'SLIGHT_LEFT') return 'return-up-back';
-  if (step.maneuver === 'TURN_RIGHT' || step.maneuver === 'SLIGHT_RIGHT')
-    return 'return-up-forward';
-  if (step.path_type === 'WALKWAY' || step.path_type === 'STEPS') return 'walk';
-  return 'navigate';
+  return getManeuverIconFromType(step.maneuver, step.path_type);
+}
+
+function getManeuverIconFromType(
+  maneuver: RouteStep['maneuver'],
+  pathType?: RouteStep['path_type']
+): keyof typeof Ionicons.glyphMap {
+  if (maneuver === 'ARRIVE') return 'flag';
+  if (maneuver === 'TURN_LEFT' || maneuver === 'SLIGHT_LEFT') return 'arrow-back';
+  if (maneuver === 'TURN_RIGHT' || maneuver === 'SLIGHT_RIGHT') return 'arrow-forward';
+  if (maneuver === 'U_TURN') return 'reload';
+  if (pathType === 'WALKWAY' || pathType === 'STEPS') return 'walk';
+  return 'arrow-up';
 }
 
 export default function MapScreen() {
@@ -176,7 +183,9 @@ export default function MapScreen() {
   const [followUser, setFollowUser] = useState(true);
   const [headingOriented, setHeadingOriented] = useState(false);
   const [walkingSpeedMps, setWalkingSpeedMps] = useState<number>(1.25);
+  const [compassHeadingDeg, setCompassHeadingDeg] = useState<number | null>(null);
   const locationSubRef = useRef<Location.LocationSubscription | null>(null);
+  const headingSubRef = useRef<Location.LocationSubscription | null>(null);
   const isReroutingRef = useRef(false);
 
   const isActivelyNavigating =
@@ -191,6 +200,10 @@ export default function MapScreen() {
     if (locationSubRef.current) {
       locationSubRef.current.remove();
       locationSubRef.current = null;
+    }
+    if (headingSubRef.current) {
+      headingSubRef.current.remove();
+      headingSubRef.current = null;
     }
   }, []);
 
@@ -342,18 +355,28 @@ export default function MapScreen() {
           // Will be picked up by watchPositionAsync
         });
 
-      // Subscribe to continuous foreground GPS updates
+      // Subscribe to continuous foreground GPS updates + magnetometer compass heading
       stopGpsSubscription();
       locationSubRef.current = await Location.watchPositionAsync(
         {
           accuracy: Location.Accuracy.BestForNavigation,
-          timeInterval: 1500,
-          distanceInterval: 1.5,
+          timeInterval: 1200,
+          distanceInterval: 1.0,
         },
         (loc) => {
           handleIncomingDeviceLocation(loc);
         }
       );
+      Location.watchHeadingAsync((h) => {
+        const deg = typeof h.trueHeading === 'number' && h.trueHeading >= 0 ? h.trueHeading : h.magHeading;
+        if (typeof deg === 'number' && !Number.isNaN(deg)) {
+          setCompassHeadingDeg(deg);
+        }
+      })
+        .then((sub) => {
+          headingSubRef.current = sub;
+        })
+        .catch(() => {});
     } catch {
       setNavSnapshot({
         ...markLocationUnavailable(
@@ -937,7 +960,7 @@ export default function MapScreen() {
         isNavigating={isActivelyNavigating}
         followUser={followUser}
         headingOriented={headingOriented}
-        userHeadingDeg={navSnapshot.headingDeg}
+        userHeadingDeg={compassHeadingDeg !== null ? compassHeadingDeg : navSnapshot.headingDeg}
         hasBottomOverlay={Boolean((!directionsOpen && activeDestination) || (directionsOpen && (activeRoute || routeError || !destinationPoint)))}
         onSelectBuilding={handleMapSelectBuilding}
         onSelectFacility={handleMapSelectFacility}
@@ -1135,9 +1158,7 @@ export default function MapScreen() {
                       ? 'checkmark-circle'
                       : navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
                       ? 'warning'
-                      : activeRoute.steps && activeRoute.steps[navSnapshot.currentStepIndex]
-                      ? getManeuverIcon(activeRoute.steps[navSnapshot.currentStepIndex])
-                      : 'navigate'
+                      : getManeuverIconFromType(navSnapshot.currentManeuver)
                   }
                   size={26}
                   color="#FFFFFF"

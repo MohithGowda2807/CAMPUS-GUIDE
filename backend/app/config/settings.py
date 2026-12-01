@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     COGNITO_JWKS_CACHE_SECONDS: int = 3600
     ALLOWED_STAFF_EMAIL_DOMAIN: str = "rvce.edu.in"
 
+    # Google Sign-In (GIS OAuth 2.0 Client ID for @rvce.edu.in Institutional Portal SSO)
+    GOOGLE_CLIENT_ID: str = ""
+    RVCE_SSO_JWT_SECRET: str = "rvce-campus-navigator-sso-secret-2026"
+
     # Strictly gated to non-production local development when Cognito Pool ID is not yet set
     DEV_OIDC_SANDBOX_ENABLED: bool = True
 

@@ -181,44 +181,36 @@ function runTests() {
   assert.equal(poorAccSnap.travelledDistanceM, establishedBeforeStationary);
   console.log('[PASS] 6. Poor Accuracy GPS Fix (±110m) safely held without corrupting route progress');
 
-  // Test 7: Off-Route Persistence & Rerouting
-  // 1st off-route fix (~55m away from route) should NOT trigger OFF_ROUTE yet
+  // Test 7: Fast Off-Route Persistence (2 fixes for moderate 20m deviation) & Rerouting
+  tNow += 2000;
+  const mildOffLat = segMid.endLat + 0.00018; // ~20m North
+  const mildOffLng = segMid.endLng;
+  const offSnap1 = updateNavigationWithGpsFix(
+    tracker,
+    { latitude: mildOffLat, longitude: mildOffLng, accuracy: 8, timestamp: tNow, speed: 1.3 },
+    tNow
+  );
+  assert.equal(offSnap1.state, 'NAVIGATING', '1st moderate off-route fix must await confirmation');
+  assert.equal(offSnap1.shouldTriggerReroute, false);
+
+  // 2nd consecutive off-route fix -> triggers OFF_ROUTE & shouldTriggerReroute fast
   tNow += 2000;
   const offLat = segMid.endLat + 0.00055; // ~61m North
   const offLng = segMid.endLng + 0.00055;
-  const offSnap1 = updateNavigationWithGpsFix(
+  const offSnap2 = updateNavigationWithGpsFix(
     tracker,
     { latitude: offLat, longitude: offLng, accuracy: 8, timestamp: tNow, speed: 1.3 },
     tNow
   );
-  assert.equal(offSnap1.state, 'NAVIGATING', '1st off-route fix must not prematurely declare OFF_ROUTE');
-  assert.equal(offSnap1.shouldTriggerReroute, false);
-
-  // 2nd off-route fix
-  tNow += 2000;
-  const offSnap2 = updateNavigationWithGpsFix(
-    tracker,
-    { latitude: offLat + 0.00003, longitude: offLng, accuracy: 8, timestamp: tNow, speed: 1.3 },
-    tNow
-  );
-  assert.equal(offSnap2.state, 'NAVIGATING');
-
-  // 3rd consecutive off-route fix -> triggers OFF_ROUTE & shouldTriggerReroute
-  tNow += 2000;
-  const offSnap3 = updateNavigationWithGpsFix(
-    tracker,
-    { latitude: offLat + 0.00006, longitude: offLng, accuracy: 8, timestamp: tNow, speed: 1.3 },
-    tNow
-  );
-  assert.equal(offSnap3.state, 'OFF_ROUTE');
-  assert.equal(offSnap3.shouldTriggerReroute, true);
+  assert.equal(offSnap2.state, 'OFF_ROUTE');
+  assert.equal(offSnap2.shouldTriggerReroute, true);
 
   // Transition to REROUTING and rebase with recalculated route from current off-route GPS position
   const reroutingSnap = beginReroutingState(tracker, tNow);
   assert.equal(reroutingSnap.state, 'REROUTING');
 
   const newRoute = computeCampusRouteOffline({
-    fromLat: offLat + 0.00006,
+    fromLat: offLat,
     fromLng: offLng,
     toLat: route.to.lat,
     toLng: route.to.lng,
@@ -230,13 +222,13 @@ function runTests() {
   const rebasedSnap = rebaseNavigationAfterReroute(
     tracker,
     newRoute,
-    { latitude: offLat + 0.00006, longitude: offLng, accuracy: 8, timestamp: tNow },
+    { latitude: offLat, longitude: offLng, accuracy: 8, timestamp: tNow },
     tNow
   );
   assert.equal(rebasedSnap.state, 'NAVIGATING');
   assert.equal(rebasedSnap.consecutiveOffRouteCount, 0);
   console.log(
-    `[PASS] 7. Off-Route Persistence (3 fixes) & Reroute Rebase: new route length=${rebasedSnap.totalRouteDistanceM}m`
+    `[PASS] 7. Fast Off-Route Persistence (2 fixes) & Reroute Rebase: new route length=${rebasedSnap.totalRouteDistanceM}m`
   );
 
   // Test 8: Location Unavailable & Recovery

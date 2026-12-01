@@ -11,7 +11,9 @@ import {
 import { Footer } from '../components/Footer';
 import { Header } from '../components/Header';
 import { IndoorFloorPlanViewer } from '../components/IndoorFloorPlanViewer';
+import { RvceAccessGate } from '../components/RvceAccessGate';
 import { AvailabilityBadge, VerificationBadge } from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
 import { campusApi } from '../services/api';
 import type {
   Building,
@@ -22,6 +24,7 @@ import type {
 } from '../types/campus';
 
 export function BuildingIndoorPage() {
+  const { hasRvceInternalAccess, loading: authLoading } = useAuth();
   const { buildingId } = useParams<{ buildingId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -125,6 +128,15 @@ export function BuildingIndoorPage() {
       );
     }
   };
+
+  if (!authLoading && !hasRvceInternalAccess) {
+    return (
+      <RvceAccessGate
+        featureTitle="Indoor Building Layouts & Floor Maps"
+        featureDescription="Sign in with your official @rvce.edu.in Google account to view inside campus buildings, department floor plans, classrooms, laboratories, and seminar halls."
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA]">

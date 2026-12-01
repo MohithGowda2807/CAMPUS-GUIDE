@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Footer } from '../components/Footer';
 import { Header } from '../components/Header';
+import { useAuth } from '../context/AuthContext';
 import { campusApi } from '../services/api';
 
 interface RagCard {
@@ -49,6 +50,7 @@ const SAMPLE_QUESTIONS = [
 ];
 
 export function CampusGuidePage() {
+  const { hasRvceInternalAccess } = useAuth();
   const navigate = useNavigate();
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -81,13 +83,20 @@ export function CampusGuidePage() {
         text: m.text,
       }));
       const res = await campusApi.askAssistant(q, history);
+      const rawCards = res.cards || [];
+      const filteredCards = hasRvceInternalAccess
+        ? rawCards
+        : rawCards.filter((c) => c.kind !== 'FACULTY' && c.kind !== 'ROOM');
+      const restrictedHit = !hasRvceInternalAccess && filteredCards.length < rawCards.length;
       const botMsg: ChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
-        text: res.answer,
+        text: restrictedHit
+          ? 'Faculty profiles, cabin numbers, and indoor floor plans are restricted to verified @rvce.edu.in Google accounts. Please sign in with your @rvce.edu.in Google account to view those details, or ask for outdoor building directions!'
+          : res.answer,
         intent: res.intent,
         latencyMs: res.latency_ms,
-        cards: res.cards || [],
+        cards: filteredCards,
         suggestions: res.follow_up_suggestions || [],
       };
       setMessages((prev) => [...prev, botMsg]);
@@ -208,7 +217,7 @@ export function CampusGuidePage() {
                               Navigate on Map
                             </button>
                           )}
-                          {c.building_id && (
+                          {c.building_id && hasRvceInternalAccess && (
                             <button
                               type="button"
                               onClick={() =>

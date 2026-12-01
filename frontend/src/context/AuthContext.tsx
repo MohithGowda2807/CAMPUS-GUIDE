@@ -7,7 +7,14 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { campusApi, getStoredToken, setStoredToken } from '../services/api';
+import {
+  campusApi,
+  getStoredSsoToken,
+  getStoredToken,
+  setStoredSsoToken,
+  setStoredToken,
+  type GoogleSsoProfile,
+} from '../services/api';
 import type { UserProfile } from '../types/campus';
 
 interface MfaPendingChallenge {
@@ -20,11 +27,17 @@ interface MfaPendingChallenge {
 
 interface AuthContextValue {
   user: UserProfile | null;
+  ssoUser: GoogleSsoProfile | null;
+  /** True ONLY when signed in with a verified @rvce.edu.in account (Google SSO or Staff Portal) */
+  hasRvceInternalAccess: boolean;
   loading: boolean;
   mfaChallenge: MfaPendingChallenge | null;
   login: (username: string, password: string) => Promise<UserProfile | null>;
   verifyMfa: (code: string) => Promise<UserProfile>;
   cancelMfa: () => void;
+  signInWithGoogleIdToken: (idToken: string) => Promise<GoogleSsoProfile>;
+  signInWithStagingEmail: (email: string, name?: string) => Promise<GoogleSsoProfile>;
+  logoutGoogleSso: () => void;
   logout: () => void;
   hasAnyRole: (...roles: string[]) => boolean;
 }
@@ -33,23 +46,45 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [ssoUser, setSsoUser] = useState<GoogleSsoProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [mfaChallenge, setMfaChallenge] = useState<MfaPendingChallenge | null>(null);
 
   useEffect(() => {
-    const token = getStoredToken();
-    if (!token) {
-      setLoading(false);
-      return;
+    const staffToken = getStoredToken();
+    const ssoToken = getStoredSsoToken();
+
+    const tasks: Promise<unknown>[] = [];
+
+    if (staffToken) {
+      tasks.push(
+        campusApi
+          .getMe()
+          .then((profile) => setUser(profile))
+          .catch(() => {
+            setStoredToken(null);
+            setUser(null);
+          })
+      );
     }
-    campusApi
-      .getMe()
-      .then((profile) => setUser(profile))
-      .catch(() => {
-        setStoredToken(null);
-        setUser(null);
-      })
-      .finally(() => setLoading(false));
+
+    if (ssoToken) {
+      tasks.push(
+        campusApi
+          .getGoogleSsoMe()
+          .then((profile) => setSsoUser(profile))
+          .catch(() => {
+            setStoredSsoToken(null);
+            setSsoUser(null);
+          })
+      );
+    }
+
+    if (tasks.length === 0) {
+      setLoading(false);
+    } else {
+      Promise.allSettled(tasks).finally(() => setLoading(false));
+    }
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
@@ -88,11 +123,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMfaChallenge(null);
   }, []);
 
+  const signInWithGoogleIdToken = useCallback(async (idToken: string) => {
+    const res = await campusApi.verifyGoogleSso({ id_token: idToken });
+    setSsoUser(res.sso_user);
+    return res.sso_user;
+  }, []);
+
+  const signInWithStagingEmail = useCallback(async (email: string, name?: string) => {
+    const res = await campusApi.verifyGoogleSso({ email, name });
+    setSsoUser(res.sso_user);
+    return res.sso_user;
+  }, []);
+
+  const logoutGoogleSso = useCallback(() => {
+    campusApi.logoutGoogleSso();
+    setSsoUser(null);
+  }, []);
+
   const logout = useCallback(() => {
     void campusApi.logout();
+    campusApi.logoutGoogleSso();
     setMfaChallenge(null);
     setStoredToken(null);
     setUser(null);
+    setSsoUser(null);
   }, []);
 
   const hasAnyRole = useCallback(
@@ -104,9 +158,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user]
   );
 
+  const hasRvceInternalAccess = Boolean(user || ssoUser?.is_rvce_member);
+
   const value = useMemo(
-    () => ({ user, loading, mfaChallenge, login, verifyMfa, cancelMfa, logout, hasAnyRole }),
-    [user, loading, mfaChallenge, login, verifyMfa, cancelMfa, logout, hasAnyRole]
+    () => ({
+      user,
+      ssoUser,
+      hasRvceInternalAccess,
+      loading,
+      mfaChallenge,
+      login,
+      verifyMfa,
+      cancelMfa,
+      signInWithGoogleIdToken,
+      signInWithStagingEmail,
+      logoutGoogleSso,
+      logout,
+      hasAnyRole,
+    }),
+    [
+      user,
+      ssoUser,
+      hasRvceInternalAccess,
+      loading,
+      mfaChallenge,
+      login,
+      verifyMfa,
+      cancelMfa,
+      signInWithGoogleIdToken,
+      signInWithStagingEmail,
+      logoutGoogleSso,
+      logout,
+      hasAnyRole,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

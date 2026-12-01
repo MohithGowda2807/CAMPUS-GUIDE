@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import re
 import time
 from typing import Any
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+import jwt
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
@@ -674,3 +678,155 @@ def logout_all_sessions(
     )
     conn.commit()
     return {"logged_out_all_sessions": True}
+
+
+# -----------------------------------------------------------------------------
+# Google Single Sign-On (@rvce.edu.in Institutional Portal Access Gate)
+# -----------------------------------------------------------------------------
+@router.get("/google-sso/config")
+def get_google_sso_config() -> dict[str, Any]:
+    """
+    Returns public Google Sign-In (GIS) client configuration for the RVCE Web Portal.
+    Users who sign in with a verified @rvce.edu.in email unlock Indoor Floor Plans
+    and the Faculty Directory; non-RVCE or anonymous users have public navigation access.
+    """
+    settings = get_settings()
+    client_id = settings.GOOGLE_CLIENT_ID.strip()
+    return {
+        "google_client_id": client_id,
+        "google_gis_enabled": bool(client_id),
+        "allowed_domain": settings.ALLOWED_STAFF_EMAIL_DOMAIN.strip().lower(),
+    }
+
+
+def _issue_rvce_sso_jwt(
+    email: str,
+    name: str,
+    picture: str | None,
+    provider: str,
+) -> tuple[str, dict[str, Any]]:
+    settings = get_settings()
+    allowed_domain = settings.ALLOWED_STAFF_EMAIL_DOMAIN.strip().lower()
+    norm_email = email.strip().lower()
+    is_rvce_member = norm_email.endswith(f"@{allowed_domain}") and norm_email.count("@") == 1
+    now_ts = int(time.time())
+    exp_ts = now_ts + 7 * 24 * 3600  # 7-day SSO session
+
+    profile = {
+        "email": norm_email,
+        "name": name.strip() or norm_email.split("@")[0],
+        "picture": picture,
+        "is_rvce_member": is_rvce_member,
+        "access_tier": "RVCE_FULL" if is_rvce_member else "PUBLIC_NAV_ONLY",
+        "auth_provider": provider,
+    }
+    token_payload = {
+        "sub": f"sso:{norm_email}",
+        "iat": now_ts,
+        "exp": exp_ts,
+        "token_use": "rvce_sso",
+        **profile,
+    }
+    token = jwt.encode(token_payload, settings.RVCE_SSO_JWT_SECRET, algorithm="HS256")
+    return token, profile
+
+
+@router.post("/google-sso/verify")
+async def verify_google_sso_login(request: Request) -> dict[str, Any]:
+    """
+    Verifies a Google Identity Services (GIS) ID token and mints an institutional
+    RVCE Campus SSO session token.
+    - Verified `@rvce.edu.in` accounts -> `RVCE_FULL` (unlocks Indoor Floors + Faculty Directory)
+    - Any other email (e.g. `@gmail.com`) -> `PUBLIC_NAV_ONLY` (outdoor navigation only)
+    """
+    enforce_auth_rate_limit(request, bucket_prefix="google_sso")
+    settings = get_settings()
+    payload: dict[str, Any] = await request.json()
+    id_token = str(payload.get("id_token") or "").strip()
+
+    if id_token:
+        # Verify the signed Google ID token directly with Google's tokeninfo endpoint
+        url = f"https://oauth2.googleapis.com/tokeninfo?{urlencode({'id_token': id_token})}"
+        try:
+            with urlopen(url, timeout=8) as resp:
+                token_info = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Unable to verify Google Sign-In token. Please try signing in again.",
+            ) from exc
+
+        expected_cid = settings.GOOGLE_CLIENT_ID.strip()
+        if expected_cid and token_info.get("aud") != expected_cid:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Google Sign-In token audience mismatch.",
+            )
+
+        email_verified = str(token_info.get("email_verified", "")).lower() == "true"
+        email = str(token_info.get("email") or "").strip().lower()
+        if not email or not email_verified:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Google account email must be verified.",
+            )
+
+        name = str(token_info.get("name") or email.split("@")[0])
+        picture = token_info.get("picture")
+        sso_token, profile = _issue_rvce_sso_jwt(email, name, picture, provider="GOOGLE_SSO")
+        return {"access_token": sso_token, "token_type": "bearer", "sso_user": profile}
+
+    # Staging/Demo fallback ONLY when GOOGLE_CLIENT_ID is not yet configured on the server
+    if settings.GOOGLE_CLIENT_ID.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A valid Google Sign-In ID token is required.",
+        )
+
+    raw_email = str(payload.get("email") or "").strip().lower()
+    raw_name = str(payload.get("name") or "").strip()
+    if "@" not in raw_email or raw_email.count("@") != 1 or len(raw_email) < 5:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter a valid email address.",
+        )
+
+    sso_token, profile = _issue_rvce_sso_jwt(
+        raw_email,
+        raw_name or raw_email.split("@")[0],
+        None,
+        provider="GOOGLE_SSO_STAGING",
+    )
+    return {"access_token": sso_token, "token_type": "bearer", "sso_user": profile}
+
+
+@router.get("/google-sso/me")
+def get_google_sso_session(request: Request) -> dict[str, Any]:
+    """Validates the caller's RVCE SSO bearer token and returns their access tier."""
+    settings = get_settings()
+    auth_header = request.headers.get("Authorization") or ""
+    if not auth_header.lower().startswith("bearer "):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not signed in.")
+    raw_token = auth_header.split(" ", 1)[1].strip()
+    try:
+        decoded = jwt.decode(
+            raw_token,
+            settings.RVCE_SSO_JWT_SECRET,
+            algorithms=["HS256"],
+        )
+        if decoded.get("token_use") != "rvce_sso":
+            raise ValueError("Invalid token type")
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="SSO session expired or invalid. Please sign in with Google again.",
+        ) from exc
+
+    return {
+        "email": decoded["email"],
+        "name": decoded["name"],
+        "picture": decoded.get("picture"),
+        "is_rvce_member": bool(decoded.get("is_rvce_member")),
+        "access_tier": decoded.get("access_tier", "PUBLIC_NAV_ONLY"),
+        "auth_provider": decoded.get("auth_provider", "GOOGLE_SSO"),
+    }

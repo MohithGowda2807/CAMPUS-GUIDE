@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Accessibility,
+  ArrowUp,
   ArrowUpDown,
   Building2,
   Car,
@@ -10,9 +11,11 @@ import {
   Clock,
   CornerUpLeft,
   CornerUpRight,
+  Flag,
   Footprints,
   Layers,
   LocateFixed,
+  Lock,
   MapPin,
   MousePointerClick,
   Navigation,
@@ -22,7 +25,23 @@ import {
 import { CampusLeafletMap } from '../components/CampusLeafletMap';
 import { Header } from '../components/Header';
 import { AvailabilityBadge, VerificationBadge } from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
 import { campusApi } from '../services/api';
+import {
+  beginReroutingState,
+  createNavigationTracker,
+  loadRoutePreview,
+  markLocationUnavailable,
+  pauseActiveNavigation,
+  rebaseNavigationAfterReroute,
+  resumeActiveNavigation,
+  smoothHeadingDegrees,
+  startActiveNavigation,
+  stopAndResetNavigation,
+  updateNavigationWithGpsFix,
+  type GpsFix,
+  type NavigationSnapshot,
+} from '../services/liveNavigationEngine';
 import type {
   Building,
   BuildingDetailResponse,
@@ -73,6 +92,7 @@ function formatDuration(seconds: number): string {
 }
 
 export function CampusMapPage() {
+  const { hasRvceInternalAccess } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -110,159 +130,224 @@ export function CampusMapPage() {
     null
   );
 
-  // Real-Time Browser Geolocation (navigator.geolocation.watchPosition) Navigation State
-  const [liveNavActive, setLiveNavActive] = useState<boolean>(false);
-  const [livePaused, setLivePaused] = useState<boolean>(false);
-  const [currentStepIdx, setCurrentStepIdx] = useState<number>(0);
-  const [liveNavCoord, setLiveNavCoord] = useState<{ lat: number; lng: number } | null>(null);
-  const [travelledMeters, setTravelledMeters] = useState<number>(0);
-  const [distanceToNextStepM, setDistanceToNextStepM] = useState<number>(0);
-  const [navStatusMsg, setNavStatusMsg] = useState<string | null>(null);
-  const geoWatchIdRef = useMemo<{ id: number | null; lastLat: number | null; lastLng: number | null }>(
-    () => ({ id: null, lastLat: null, lastLng: null }),
-    []
+  // Real-Time GPS Navigation Engine + Phone Compass Orientation State
+  const navTrackerRef = useRef(createNavigationTracker());
+  const [navSnapshot, setNavSnapshot] = useState<NavigationSnapshot>(
+    () => navTrackerRef.current.lastSnapshot
   );
+  const [liveNavCoord, setLiveNavCoord] = useState<{ lat: number; lng: number } | null>(null);
+  const [compassHeadingDeg, setCompassHeadingDeg] = useState<number | null>(null);
+  const geoWatchIdRef = useRef<number | null>(null);
+  const isReroutingRef = useRef<boolean>(false);
+  const activeRouteRef = useRef<CampusRouteResponse | null>(null);
+  activeRouteRef.current = activeRoute;
+  const destinationPointRef = useRef<NavigationPoint | null>(null);
+  destinationPointRef.current = destinationPoint;
+  const travelModeRef = useRef<TravelMode>(travelMode);
+  travelModeRef.current = travelMode;
+
+  const liveNavActive =
+    navSnapshot.state === 'NAVIGATING' ||
+    navSnapshot.state === 'PAUSED' ||
+    navSnapshot.state === 'OFF_ROUTE' ||
+    navSnapshot.state === 'REROUTING' ||
+    navSnapshot.state === 'ARRIVED' ||
+    navSnapshot.state === 'LOCATION_UNAVAILABLE';
+  const livePaused = navSnapshot.state === 'PAUSED';
+  const currentStepIdx = navSnapshot.currentStepIndex;
+  const travelledMeters = navSnapshot.travelledDistanceM;
+  const distanceToNextStepM = navSnapshot.distanceToNextStepM;
+  const navStatusMsg = navSnapshot.statusMessage;
 
   const stopLiveNavigation = useCallback(() => {
-    if (geoWatchIdRef.id !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(geoWatchIdRef.id);
-      geoWatchIdRef.id = null;
+    if (geoWatchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(geoWatchIdRef.current);
+      geoWatchIdRef.current = null;
     }
-    setLiveNavActive(false);
-    setLivePaused(false);
-    setTravelledMeters(0);
-    setCurrentStepIdx(0);
-    setDistanceToNextStepM(0);
+    isReroutingRef.current = false;
     setLiveNavCoord(null);
-    setNavStatusMsg(null);
-  }, [geoWatchIdRef]);
+    if (activeRouteRef.current) {
+      setNavSnapshot({ ...loadRoutePreview(navTrackerRef.current, activeRouteRef.current, Date.now()) });
+    } else {
+      setNavSnapshot({ ...stopAndResetNavigation(navTrackerRef.current, Date.now()) });
+    }
+  }, []);
 
+  // Load route preview ONLY when not currently in an active automatic reroute
   useEffect(() => {
-    stopLiveNavigation();
-  }, [activeRoute, stopLiveNavigation]);
+    if (isReroutingRef.current) return;
+    if (!activeRoute) {
+      if (geoWatchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(geoWatchIdRef.current);
+        geoWatchIdRef.current = null;
+      }
+      setLiveNavCoord(null);
+      setNavSnapshot({ ...stopAndResetNavigation(navTrackerRef.current, Date.now()) });
+      return;
+    }
+    if (navTrackerRef.current.state === 'IDLE' || navTrackerRef.current.state === 'ROUTE_PREVIEW') {
+      setNavSnapshot({ ...loadRoutePreview(navTrackerRef.current, activeRoute, Date.now()) });
+    }
+  }, [activeRoute]);
+
+  // Real-time Phone Magnetometer / Compass Sensor for Google Maps rotating directional arrow
+  useEffect(() => {
+    if (!liveNavActive) return;
+
+    const handleOrientation = (ev: DeviceOrientationEvent) => {
+      const webkitHeading = (ev as DeviceOrientationEvent & { webkitCompassHeading?: number })
+        .webkitCompassHeading;
+      let rawHeading: number | null = null;
+      if (typeof webkitHeading === 'number' && !Number.isNaN(webkitHeading)) {
+        rawHeading = webkitHeading;
+      } else if (ev.absolute && typeof ev.alpha === 'number' && !Number.isNaN(ev.alpha)) {
+        rawHeading = (360 - ev.alpha) % 360;
+      } else if (typeof ev.alpha === 'number' && !Number.isNaN(ev.alpha)) {
+        rawHeading = (360 - ev.alpha) % 360;
+      }
+      if (rawHeading !== null) {
+        setCompassHeadingDeg((prev) => smoothHeadingDegrees(prev, rawHeading!, 0.32));
+      }
+    };
+
+    window.addEventListener('deviceorientationabsolute', handleOrientation as EventListener, true);
+    window.addEventListener('deviceorientation', handleOrientation as EventListener, true);
+    return () => {
+      window.removeEventListener('deviceorientationabsolute', handleOrientation as EventListener, true);
+      window.removeEventListener('deviceorientation', handleOrientation as EventListener, true);
+    };
+  }, [liveNavActive]);
 
   useEffect(() => {
     return () => {
-      if (geoWatchIdRef.id !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(geoWatchIdRef.id);
+      if (geoWatchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(geoWatchIdRef.current);
       }
     };
-  }, [geoWatchIdRef]);
+  }, []);
 
-  const startLiveNavigation = () => {
+  const startLiveNavigation = async () => {
     if (!activeRoute) return;
     if (!navigator.geolocation) {
-      setNavStatusMsg('Real-time GPS geolocation is not supported by this browser.');
+      setNavSnapshot({
+        ...markLocationUnavailable(
+          navTrackerRef.current,
+          'Real-time GPS geolocation is not supported by this browser.'
+        ),
+      });
       return;
     }
-    setLiveNavActive(true);
-    setLivePaused(false);
-    setTravelledMeters(0);
-    setCurrentStepIdx(0);
-    setDistanceToNextStepM(activeRoute.steps[0]?.distance_m || 0);
-    setNavStatusMsg('Tracking real-time device GPS along route…');
 
-    const haversine = (lat1: number, lng1: number, lat2: number, lng2: number) => {
-      const R = 6371000;
-      const dLat = ((lat2 - lat1) * Math.PI) / 180;
-      const dLng = ((lng2 - lng1) * Math.PI) / 180;
-      const a =
-        Math.sin(dLat / 2) ** 2 +
-        Math.cos((lat1 * Math.PI) / 180) *
-          Math.cos((lat2 * Math.PI) / 180) *
-          Math.sin(dLng / 2) ** 2;
-      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    // Request iOS 13+ Safari compass sensor permission on user gesture (silently ignored on Android/Desktop)
+    const DOE = DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
     };
-
-    const flatCoords: Array<[number, number]> = [];
-    for (const leg of activeRoute.legs) {
-      for (const pt of leg.coordinates) {
-        flatCoords.push([pt[0], pt[1]]);
+    if (typeof DOE?.requestPermission === 'function') {
+      try {
+        await DOE.requestPermission();
+      } catch {
+        // Proceed with GPS heading fallback
       }
     }
 
-    if (geoWatchIdRef.id !== null) {
-      navigator.geolocation.clearWatch(geoWatchIdRef.id);
+    if (navTrackerRef.current.compiled?.route !== activeRoute) {
+      loadRoutePreview(navTrackerRef.current, activeRoute, Date.now());
+    }
+    setNavSnapshot({ ...startActiveNavigation(navTrackerRef.current, null, Date.now()) });
+
+    if (geoWatchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(geoWatchIdRef.current);
     }
 
-    geoWatchIdRef.id = navigator.geolocation.watchPosition(
-      (pos) => {
-        const { latitude, longitude, accuracy } = pos.coords;
-        if (accuracy && accuracy > 75) {
-          setNavStatusMsg(`Weak GPS accuracy (±${Math.round(accuracy)} m). Holding route progress steady.`);
-          return;
-        }
-        setLiveNavCoord({ lat: latitude, lng: longitude });
+    geoWatchIdRef.current = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const fix: GpsFix = {
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracy: pos.coords.accuracy ?? null,
+          timestamp: pos.timestamp || Date.now(),
+          speed: pos.coords.speed ?? null,
+          heading: pos.coords.heading ?? null,
+        };
 
-        // Snap to route geometry and compute monotonic along-route distance travelled
-        let bestS = 0;
-        let bestDist = Infinity;
-        let cum = 0;
-        for (let i = 0; i < flatCoords.length - 1; i++) {
-          const [aLat, aLng] = flatCoords[i];
-          const [bLat, bLng] = flatCoords[i + 1];
-          const segLen = haversine(aLat, aLng, bLat, bLng);
-          const dMid = haversine(latitude, longitude, 0.5 * (aLat + bLat), 0.5 * (aLng + bLng));
-          if (dMid < bestDist) {
-            bestDist = dMid;
-            bestS = cum + 0.5 * segLen;
-          }
-          cum += segLen;
-        }
+        const snap = updateNavigationWithGpsFix(navTrackerRef.current, fix, Date.now());
+        setNavSnapshot({ ...snap });
 
-        if (bestDist > Math.max(30, 1.2 * (accuracy || 10))) {
-          setNavStatusMsg(`Off route by ${Math.round(bestDist)} m. Recalculating from current GPS…`);
-          setOriginPoint({
-            label: 'Current GPS Position',
-            lat: Number(latitude.toFixed(6)),
-            lng: Number(longitude.toFixed(6)),
-            source: 'GPS',
-          });
+        const displayCoord =
+          snap.state === 'NAVIGATING' && snap.snappedRouteCoord && snap.deviationFromRouteM <= 18
+            ? snap.snappedRouteCoord
+            : snap.rawUserCoord || { lat: fix.latitude, lng: fix.longitude };
+        setLiveNavCoord(displayCoord);
+
+        if (snap.state === 'ARRIVED' && geoWatchIdRef.current !== null) {
+          navigator.geolocation.clearWatch(geoWatchIdRef.current);
+          geoWatchIdRef.current = null;
           return;
         }
 
-        const clampedTravelled = Math.min(Math.round(activeRoute.total_distance_m), Math.round(bestS));
-        setTravelledMeters((prev) => Math.max(prev, clampedTravelled));
-        const remM = Math.max(0, Math.round(activeRoute.total_distance_m - clampedTravelled));
-        if (remM <= 18) {
-          setNavStatusMsg(`Arrived at ${destinationPoint?.label || 'Destination'}!`);
-        } else {
-          setNavStatusMsg(`Live GPS tracking active (±${Math.round(accuracy || 8)} m)`);
-        }
-
-        // Match nearest active step
-        let bestStep = 0;
-        let minStepD = Infinity;
-        activeRoute.steps.forEach((st, idx) => {
-          const d = haversine(latitude, longitude, st.lat, st.lng);
-          if (d < minStepD) {
-            minStepD = d;
-            bestStep = idx;
+        // Fast, seamless off-route recalculation WITHOUT stopping live navigation
+        if (snap.shouldTriggerReroute && destinationPointRef.current && !isReroutingRef.current) {
+          isReroutingRef.current = true;
+          setNavSnapshot({ ...beginReroutingState(navTrackerRef.current, Date.now()) });
+          try {
+            const dest = destinationPointRef.current;
+            const newOrigin: NavigationPoint = {
+              label: 'Current GPS Position',
+              lat: Number(fix.latitude.toFixed(6)),
+              lng: Number(fix.longitude.toFixed(6)),
+              source: 'GPS',
+            };
+            const rerouted = await campusApi.getCampusRoute({
+              from_lat: newOrigin.lat,
+              from_lng: newOrigin.lng,
+              to_lat: dest.lat,
+              to_lng: dest.lng,
+              mode: travelModeRef.current,
+              from_label: newOrigin.label,
+              to_label: dest.label,
+            });
+            setActiveRoute(rerouted);
+            setOriginPoint(newOrigin);
+            const rebased = rebaseNavigationAfterReroute(
+              navTrackerRef.current,
+              rerouted,
+              fix,
+              Date.now()
+            );
+            setNavSnapshot({ ...rebased });
+          } catch {
+            navTrackerRef.current.state = 'OFF_ROUTE';
+            setNavSnapshot({ ...navTrackerRef.current.lastSnapshot });
+          } finally {
+            isReroutingRef.current = false;
           }
-        });
-        setCurrentStepIdx(bestStep);
-        const nextSt = activeRoute.steps[Math.min(bestStep + 1, activeRoute.steps.length - 1)];
-        if (nextSt) {
-          setDistanceToNextStepM(Math.round(haversine(latitude, longitude, nextSt.lat, nextSt.lng)));
         }
       },
       () => {
-        setNavStatusMsg('Location signal unavailable or permission denied.');
+        setNavSnapshot({
+          ...markLocationUnavailable(
+            navTrackerRef.current,
+            'Location signal unavailable or permission denied.'
+          ),
+        });
       },
-      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
     );
   };
 
-  const liveProgressRatio =
-    liveNavActive && activeRoute && activeRoute.total_distance_m > 0
-      ? Math.min(1, travelledMeters / activeRoute.total_distance_m)
-      : 0;
-  const liveRemainingMeters = activeRoute
-    ? Math.max(0, Math.round(activeRoute.total_distance_m - travelledMeters))
-    : 0;
-  const liveRemainingSeconds = activeRoute
-    ? Math.max(0, Math.round(liveRemainingMeters / (travelMode === 'VEHICLE' ? 4.45 : 1.25)))
-    : 0;
+  const togglePauseLiveNavigation = () => {
+    if (navSnapshot.state === 'PAUSED') {
+      setNavSnapshot({ ...resumeActiveNavigation(navTrackerRef.current, Date.now()) });
+    } else if (navSnapshot.state === 'NAVIGATING' || navSnapshot.state === 'OFF_ROUTE') {
+      setNavSnapshot({ ...pauseActiveNavigation(navTrackerRef.current, Date.now()) });
+    }
+  };
+
+  const liveProgressRatio = navSnapshot.progressPercent / 100;
+  const liveRemainingMeters = navSnapshot.remainingDistanceM;
+  const liveRemainingSeconds = navSnapshot.remainingTimeSeconds;
+  const effectiveLiveHeadingDeg =
+    compassHeadingDeg !== null ? compassHeadingDeg : navSnapshot.headingDeg;
 
   const [recentItems, setRecentItems] = useState<SearchResultItem[]>(() => {
     try {
@@ -339,8 +424,9 @@ export function CampusMapPage() {
     return opts;
   }, [buildings, facilities]);
 
-  // Compute campus route whenever origin, destination, or travelMode changes
+  // Compute campus route whenever origin, destination, or travelMode changes (skipped during automatic reroute)
   useEffect(() => {
+    if (isReroutingRef.current) return;
     if (!originPoint || !destinationPoint) {
       setActiveRoute(null);
       setRouteError(null);
@@ -395,7 +481,12 @@ export function CampusMapPage() {
       setSearching(true);
       campusApi
         .search(trimmed)
-        .then((res) => setSearchResults(res.results))
+        .then((res) => {
+          const filtered = hasRvceInternalAccess
+            ? res.results
+            : res.results.filter((r) => r.entity_type !== 'FACULTY' && r.entity_type !== 'ROOM');
+          setSearchResults(filtered);
+        })
         .catch(() => setSearchResults([]))
         .finally(() => setSearching(false));
     }, 220);
@@ -977,17 +1068,55 @@ export function CampusMapPage() {
                         </div>
 
                         {liveNavActive && activeRoute.steps.length > 0 && (
-                          <div className="rounded-md bg-[#0F766E] text-white p-2.5 space-y-1">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">
-                              DESTINATION: {destinationPoint?.label} • NEXT IN {distanceToNextStepM} m
+                          <div
+                            className={`rounded-lg text-white p-3 space-y-1.5 ${
+                              navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                                ? 'bg-amber-700'
+                                : navSnapshot.state === 'ARRIVED'
+                                  ? 'bg-emerald-700'
+                                  : 'bg-[#0F766E]'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2.5">
+                              <div className="w-9 h-9 rounded-lg bg-white/15 flex items-center justify-center shrink-0 mt-0.5">
+                                {navSnapshot.currentManeuver === 'ARRIVE' ? (
+                                  <Flag className="w-5 h-5 text-white" />
+                                ) : navSnapshot.currentManeuver === 'TURN_LEFT' ||
+                                  navSnapshot.currentManeuver === 'SLIGHT_LEFT' ? (
+                                  <CornerUpLeft className="w-5 h-5 text-white" />
+                                ) : navSnapshot.currentManeuver === 'TURN_RIGHT' ||
+                                  navSnapshot.currentManeuver === 'SLIGHT_RIGHT' ? (
+                                  <CornerUpRight className="w-5 h-5 text-white" />
+                                ) : (
+                                  <ArrowUp className="w-5 h-5 text-white" />
+                                )}
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+                                  <span className="truncate">TO: {destinationPoint?.label}</span>
+                                  <span className="shrink-0 text-white font-extrabold">
+                                    {navSnapshot.state === 'ARRIVED'
+                                      ? 'ARRIVED'
+                                      : `IN ${distanceToNextStepM} m`}
+                                  </span>
+                                </div>
+                                <div className="text-sm font-bold leading-snug mt-0.5">
+                                  {navSnapshot.state === 'OFF_ROUTE' || navSnapshot.state === 'REROUTING'
+                                    ? "You're off route. Recalculating fastest path…"
+                                    : navSnapshot.currentInstruction}
+                                </div>
+                                {navSnapshot.nextInstruction && navSnapshot.state === 'NAVIGATING' && (
+                                  <div className="text-[11px] text-emerald-100 mt-1 truncate">
+                                    Then: {navSnapshot.nextInstruction}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                            <div className="text-xs font-bold leading-snug">
-                              {activeRoute.steps[Math.min(currentStepIdx, activeRoute.steps.length - 1)].instruction}
-                            </div>
-                            <div className="grid grid-cols-3 gap-1 pt-1 text-[10px] text-emerald-100 border-t border-white/20">
-                              <div>TOTAL: {Math.round(activeRoute.total_distance_m)}m</div>
-                              <div>TRAVELLED: {travelledMeters}m</div>
-                              <div>REMAINING: {liveRemainingMeters}m</div>
+                            <div className="grid grid-cols-4 gap-1 pt-1.5 text-[10px] text-emerald-100 border-t border-white/20">
+                              <div>TOTAL: {navSnapshot.totalRouteDistanceM}m</div>
+                              <div>WALKED: {travelledMeters}m</div>
+                              <div>LEFT: {liveRemainingMeters}m</div>
+                              <div>ETA: {navSnapshot.etaFormatted}</div>
                             </div>
                             {navStatusMsg && (
                               <div className="text-[10px] text-emerald-200">{navStatusMsg}</div>
@@ -998,8 +1127,8 @@ export function CampusMapPage() {
                         {!liveNavActive ? (
                           <button
                             type="button"
-                            onClick={startLiveNavigation}
-                            className="w-full py-2 px-3 rounded-md bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                            onClick={() => void startLiveNavigation()}
+                            className="w-full py-2.5 px-3 rounded-md bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                           >
                             <Navigation className="w-3.5 h-3.5" />
                             START NAVIGATION ({activeRoute.mode === 'VEHICLE' ? 'Vehicle GPS' : 'Walking GPS'})
@@ -1015,7 +1144,7 @@ export function CampusMapPage() {
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => setLivePaused((p) => !p)}
+                                onClick={togglePauseLiveNavigation}
                                 className="flex-1 py-1.5 px-2.5 rounded bg-white border border-[#CBD5E1] text-xs font-bold text-[#0F766E] hover:bg-emerald-50 cursor-pointer"
                               >
                                 {livePaused ? 'Resume GPS' : 'Pause GPS'}
@@ -1062,11 +1191,7 @@ export function CampusMapPage() {
                                 key={`${idx}-${step.instruction}`}
                                 type="button"
                                 onClick={() => {
-                                  setCurrentStepIdx(idx);
                                   setFocusedStepCoord({ lat: step.lat, lng: step.lng });
-                                  if (liveNavActive) {
-                                    setLiveNavCoord({ lat: step.lat, lng: step.lng });
-                                  }
                                 }}
                                 className={`w-full text-left px-3.5 py-2.5 transition-colors flex items-start gap-2.5 cursor-pointer ${
                                   isCurrent ? 'bg-emerald-50 border-l-4 border-l-[#0F766E]' : 'hover:bg-[#F5F7FA]'
@@ -1228,17 +1353,27 @@ export function CampusMapPage() {
                       <Navigation className="w-3.5 h-3.5" />
                       Directions Here
                     </button>
-                    <Link
-                      to={`/buildings/${selectedBuildingDetail.building.building_id}`}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md border border-[#27447E] text-[#27447E] text-xs font-semibold hover:bg-[#EDF2FA] transition-colors"
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      Building &amp; Offices
-                    </Link>
+                    {hasRvceInternalAccess ? (
+                      <Link
+                        to={`/buildings/${selectedBuildingDetail.building.building_id}`}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md border border-[#27447E] text-[#27447E] text-xs font-semibold hover:bg-[#EDF2FA] transition-colors"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        Indoor Floors
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/buildings"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md border border-[#CBD5E1] text-[#64748B] text-xs font-semibold hover:bg-[#F8FAFC] transition-colors"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        RVCE Indoor
+                      </Link>
+                    )}
                   </div>
 
-                  {/* Direct Floor Jump List */}
-                  {selectedBuildingDetail.floors.length > 0 && (
+                  {/* Direct Floor Jump List (RVCE @rvce.edu.in Members Only) */}
+                  {hasRvceInternalAccess && selectedBuildingDetail.floors.length > 0 && (
                     <div className="space-y-2 pt-2 border-t border-[#E2E8F0]">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-[#64748B]">
                         Floors
@@ -1489,6 +1624,10 @@ export function CampusMapPage() {
             pickingTarget={pickingTarget}
             focusedStepCoord={focusedStepCoord}
             liveNavCoord={liveNavCoord}
+            liveHeadingDeg={effectiveLiveHeadingDeg}
+            travelledCoordinates={navSnapshot.travelledCoordinates}
+            remainingLegs={navSnapshot.remainingLegs}
+            isNavigating={liveNavActive}
             onSelectBuilding={handleSelectBuilding}
             onSelectFacility={handleSelectFacilityPin}
             onPickMapLocation={handlePickMapLocation}
