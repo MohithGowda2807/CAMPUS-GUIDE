@@ -1,0 +1,23 @@
+name: Keep Render Server Always-On
+
+on:
+  schedule:
+    # Ping Render every 10 minutes so the free-tier instance never sleeps after 15m of inactivity
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping RVCE Campus Navigator Health Endpoint
+        run: |
+          STATUS=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 45 "https://rvce-campus-navigator.onrender.com/api/v1/health" || echo "000")
+          echo "HTTP Status: ${STATUS}"
+          cat /tmp/health.json || true
+          if [ "${STATUS}" != "200" ]; then
+            echo "Warming up instance (status=${STATUS}); retrying once in 10s..."
+            sleep 10
+            curl -sS --max-time 45 "https://rvce-campus-navigator.onrender.com/api/v1/health" || true
+          fi
