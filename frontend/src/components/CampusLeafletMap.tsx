@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { AlertTriangle, Compass, LocateFixed, MousePointerClick } from 'lucide-react';
+import { AlertTriangle, Compass, LocateFixed, MousePointerClick, Navigation } from 'lucide-react';
+import { smoothHeadingDegrees } from '../services/liveNavigationEngine';
 import type {
   Building,
   CampusRouteResponse,
@@ -14,17 +15,6 @@ const DEFAULT_RVCE_LAT = 12.92355;
 const DEFAULT_RVCE_LNG = 77.49985;
 const DEFAULT_ZOOM = 17;
 const DEFAULT_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const DEFAULT_ATTRIBUTION =
-  "&copy; <a href='https://www.openstreetmap.org/copyright' target='_blank' rel='noopener noreferrer'>OpenStreetMap</a> contributors";
-
-export interface MapMarkerTarget {
-  type: 'BUILDING' | 'FACILITY';
-  id: number;
-  title: string;
-  subtitle?: string;
-  lat: number;
-  lng: number;
-}
 
 interface CampusLeafletMapProps {
   center?: { lat: number; lng: number; zoom: number };
@@ -45,6 +35,9 @@ interface CampusLeafletMapProps {
   travelledCoordinates?: Array<[number, number]>;
   remainingLegs?: RouteLeg[];
   isNavigating?: boolean;
+  followUser?: boolean;
+  onUserPanMap?: () => void;
+  onRecenterFollow?: () => void;
   onSelectBuilding?: (building: Building) => void;
   onSelectFacility?: (facility: FacilityItem) => void;
   onPickMapLocation?: (
@@ -55,6 +48,7 @@ interface CampusLeafletMapProps {
   onCancelPicking?: () => void;
   onUserGpsLocated?: (lat: number, lng: number) => void;
   previewMode?: boolean;
+  controlsTopOffsetClass?: string;
   className?: string;
 }
 
@@ -109,28 +103,30 @@ function createEndpointIcon(kind: 'ORIGIN' | 'DESTINATION'): L.DivIcon {
   });
 }
 
-function createGmapsCompassArrowIcon(headingDeg: number | null): L.DivIcon {
-  const rot = typeof headingDeg === 'number' && !Number.isNaN(headingDeg) ? headingDeg : 0;
-  const hasHeading = typeof headingDeg === 'number' && !Number.isNaN(headingDeg);
+/**
+ * Created ONCE per navigation session — rotated purely via GPU CSS transform on the inner
+ * `.rvce-arrow-rotator` element (zero DOM recreation, zero React re-renders, zero flicker!).
+ */
+function createStaticCompassArrowIcon(): L.DivIcon {
   const html = `
-    <div style="
+    <div class="rvce-arrow-rotator" style="
       width: 64px;
       height: 64px;
       display: flex;
       align-items: center;
       justify-content: center;
-      transform: rotate(${rot.toFixed(1)}deg);
-      transition: transform 180ms linear;
+      transform: rotate(0deg);
+      will-change: transform;
       pointer-events: none;
     ">
       <svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <radialGradient id="rvceConeGrad" cx="50%" cy="62%" r="50%">
-            <stop offset="0%" stop-color="#2563EB" stop-opacity="0.48"/>
+            <stop offset="0%" stop-color="#2563EB" stop-opacity="0.46"/>
             <stop offset="100%" stop-color="#2563EB" stop-opacity="0"/>
           </radialGradient>
         </defs>
-        ${hasHeading ? `<path d="M32 32 L14 6 A28 28 0 0 1 50 6 Z" fill="url(#rvceConeGrad)"/>` : ''}
+        <path d="M32 32 L14 6 A28 28 0 0 1 50 6 Z" fill="url(#rvceConeGrad)"/>
         <circle cx="32" cy="32" r="14" fill="rgba(37, 99, 235, 0.22)"/>
         <circle cx="32" cy="32" r="10.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="2.5"/>
         <path d="M32 23.5 L36.8 35.5 L32 33.2 L27.2 35.5 Z" fill="#FFFFFF"/>
@@ -148,7 +144,6 @@ function createGmapsCompassArrowIcon(headingDeg: number | null): L.DivIcon {
 export function CampusLeafletMap({
   center,
   tileUrl = DEFAULT_TILE_URL,
-  attribution = DEFAULT_ATTRIBUTION,
   buildings,
   facilities = [],
   geometries = [],
@@ -164,12 +159,16 @@ export function CampusLeafletMap({
   travelledCoordinates = [],
   remainingLegs = [],
   isNavigating = false,
+  followUser = true,
+  onUserPanMap,
+  onRecenterFollow,
   onSelectBuilding,
   onSelectFacility,
   onPickMapLocation,
   onCancelPicking,
   onUserGpsLocated,
   previewMode = false,
+  controlsTopOffsetClass = 'top-3',
   className = 'h-full w-full',
 }: CampusLeafletMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -179,11 +178,19 @@ export function CampusLeafletMap({
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const userLocationMarkerRef = useRef<L.Marker | L.CircleMarker | null>(null);
   const syncedCenterRef = useRef<boolean>(false);
+  const lastFittedRouteKeyRef = useRef<string | null>(null);
+  const smoothHeadingRef = useRef<number | null>(null);
 
   const pickingTargetRef = useRef(pickingTarget);
   pickingTargetRef.current = pickingTarget;
   const onPickMapLocationRef = useRef(onPickMapLocation);
   onPickMapLocationRef.current = onPickMapLocation;
+  const isNavigatingRef = useRef(isNavigating);
+  isNavigatingRef.current = isNavigating;
+  const followUserRef = useRef(followUser);
+  followUserRef.current = followUser;
+  const onUserPanMapRef = useRef(onUserPanMap);
+  onUserPanMapRef.current = onUserPanMap;
 
   const [tileError, setTileError] = useState(false);
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
@@ -192,7 +199,18 @@ export function CampusLeafletMap({
   const initLng = center?.lng ?? DEFAULT_RVCE_LNG;
   const initZoom = center?.zoom ?? DEFAULT_ZOOM;
 
-  // Initialize Leaflet map instance
+  // Helper to rotate the existing SVG compass arrow directly on the GPU without touching React state
+  const applyArrowRotationDom = (deg: number) => {
+    const marker = userLocationMarkerRef.current;
+    if (!marker || !(marker instanceof L.Marker)) return;
+    const rootEl = marker.getElement();
+    const rotator = rootEl?.querySelector('.rvce-arrow-rotator') as HTMLElement | null;
+    if (rotator) {
+      rotator.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    }
+  };
+
+  // Initialize Leaflet map instance ONCE (attributionControl: false removes weird copyright strip)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -200,13 +218,11 @@ export function CampusLeafletMap({
       center: [initLat, initLng],
       zoom: initZoom,
       zoomControl: false,
+      attributionControl: false,
       scrollWheelZoom: !previewMode,
     });
 
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
-
     const tiles = L.tileLayer(tileUrl, {
-      attribution,
       maxZoom: 20,
       crossOrigin: true,
     });
@@ -214,20 +230,22 @@ export function CampusLeafletMap({
     let errorCount = 0;
     tiles.on('tileerror', () => {
       errorCount += 1;
-      if (errorCount >= 4) {
-        setTileError(true);
-      }
+      if (errorCount >= 4) setTileError(true);
     });
-    tiles.on('tileload', () => {
-      setTileError(false);
-    });
-
+    tiles.on('tileload', () => setTileError(false));
     tiles.addTo(map);
 
     geoLayerRef.current = L.layerGroup().addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     markersLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
+
+    // Pause auto-follow cleanly whenever the user manually drags the map
+    map.on('dragstart', () => {
+      if (isNavigatingRef.current && followUserRef.current) {
+        onUserPanMapRef.current?.();
+      }
+    });
 
     if (!previewMode) {
       map.on('click', (ev: L.LeafletMouseEvent) => {
@@ -238,27 +256,26 @@ export function CampusLeafletMap({
           onPickMapLocationRef.current(lat, lng, pickingTargetRef.current);
           return;
         }
-
-        if (!onPickMapLocationRef.current) return;
+        if (isNavigatingRef.current || !onPickMapLocationRef.current) return;
 
         const popupContainer = document.createElement('div');
         popupContainer.style.fontFamily = 'Inter, system-ui, sans-serif';
-        popupContainer.style.minWidth = '185px';
+        popupContainer.style.minWidth = '175px';
         popupContainer.innerHTML = `
           <div style="font-size:11px;font-weight:600;color:#64748B;margin-bottom:6px;">
             Selected Campus Spot
           </div>
           <div style="display:flex;flex-direction:column;gap:5px;">
             <button type="button" data-nav-action="ORIGIN" style="
-              padding:6px 10px;border-radius:5px;border:1px solid #CBD5E1;
+              padding:6px 10px;border-radius:6px;border:1px solid #CBD5E1;
               background:#F8FAFC;color:#202938;font-size:12px;font-weight:600;
               cursor:pointer;text-align:left;
-            ">Stand Here (Set Start)</button>
+            ">Set as Start (A)</button>
             <button type="button" data-nav-action="DESTINATION" style="
-              padding:6px 10px;border-radius:5px;border:none;
+              padding:6px 10px;border-radius:6px;border:none;
               background:#27447E;color:#FFFFFF;font-size:12px;font-weight:600;
               cursor:pointer;text-align:left;
-            ">Navigate Here</button>
+            ">Navigate Here (B)</button>
           </div>
         `;
 
@@ -270,9 +287,7 @@ export function CampusLeafletMap({
         popupContainer.querySelectorAll('button[data-nav-action]').forEach((btn) => {
           btn.addEventListener('click', (clickEv) => {
             clickEv.stopPropagation();
-            const role = (btn as HTMLButtonElement).dataset.navAction as
-              | 'ORIGIN'
-              | 'DESTINATION';
+            const role = (btn as HTMLButtonElement).dataset.navAction as 'ORIGIN' | 'DESTINATION';
             map.closePopup(popup);
             onPickMapLocationRef.current?.(lat, lng, role);
           });
@@ -281,14 +296,68 @@ export function CampusLeafletMap({
     }
 
     const resizeTimer = window.setTimeout(() => map.invalidateSize(), 150);
+    const onResize = () => map.invalidateSize();
+    window.addEventListener('resize', onResize);
 
     return () => {
       window.clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onResize);
       map.remove();
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Direct-DOM 60fps Phone Compass Rotation during active navigation (ZERO React re-renders, ZERO flicker!)
+  useEffect(() => {
+    if (!isNavigating) return;
+
+    let rafId: number | null = null;
+    let pendingRaw: number | null = null;
+
+    const flushFrame = () => {
+      rafId = null;
+      if (pendingRaw === null) return;
+      const smoothed = smoothHeadingDegrees(smoothHeadingRef.current, pendingRaw, 0.25);
+      smoothHeadingRef.current = smoothed;
+      applyArrowRotationDom(smoothed);
+    };
+
+    const handleOrientation = (ev: DeviceOrientationEvent) => {
+      const webkitHeading = (ev as DeviceOrientationEvent & { webkitCompassHeading?: number })
+        .webkitCompassHeading;
+      let raw: number | null = null;
+      if (typeof webkitHeading === 'number' && !Number.isNaN(webkitHeading)) {
+        raw = webkitHeading;
+      } else if (typeof ev.alpha === 'number' && !Number.isNaN(ev.alpha)) {
+        raw = (360 - ev.alpha) % 360;
+      }
+      if (raw !== null) {
+        pendingRaw = raw;
+        if (rafId === null) {
+          rafId = window.requestAnimationFrame(flushFrame);
+        }
+      }
+    };
+
+    window.addEventListener('deviceorientationabsolute', handleOrientation as EventListener, true);
+    window.addEventListener('deviceorientation', handleOrientation as EventListener, true);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('deviceorientationabsolute', handleOrientation as EventListener, true);
+      window.removeEventListener('deviceorientation', handleOrientation as EventListener, true);
+    };
+  }, [isNavigating]);
+
+  // Apply GPS course heading when magnetometer isn't active
+  useEffect(() => {
+    if (typeof liveHeadingDeg === 'number' && !Number.isNaN(liveHeadingDeg)) {
+      const smoothed = smoothHeadingDegrees(smoothHeadingRef.current, liveHeadingDeg, 0.35);
+      smoothHeadingRef.current = smoothed;
+      applyArrowRotationDom(smoothed);
+    }
+  }, [liveHeadingDeg]);
 
   // Update map cursor when picking a point on the map
   useEffect(() => {
@@ -297,7 +366,7 @@ export function CampusLeafletMap({
     el.style.cursor = pickingTarget ? 'crosshair' : '';
   }, [pickingTarget]);
 
-  // Sync map view once when backend campus center loads if no specific pin or route is active
+  // Sync map view once when backend campus center loads
   useEffect(() => {
     if (
       center &&
@@ -312,16 +381,14 @@ export function CampusLeafletMap({
     }
   }, [center, selectedBuildingId, selectedFacilityId, activeRoute]);
 
-  // Fly to a specific turn-by-turn step when clicked in the directions list
+  // Fly to a specific turn-by-turn step when tapped
   useEffect(() => {
     if (focusedStepCoord && mapRef.current) {
-      mapRef.current.flyTo([focusedStepCoord.lat, focusedStepCoord.lng], 19, {
-        duration: 0.45,
-      });
+      mapRef.current.flyTo([focusedStepCoord.lat, focusedStepCoord.lng], 19, { duration: 0.4 });
     }
   }, [focusedStepCoord]);
 
-  // Render and pan smoothly to Live Navigation moving position with Google Maps rotating compass arrow
+  // Smoothly move the live GPS arrow marker ONLY when GPS coordinates actually update
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -332,22 +399,25 @@ export function CampusLeafletMap({
       }
       return;
     }
-    const icon = createGmapsCompassArrowIcon(liveHeadingDeg);
+
     if (!userLocationMarkerRef.current || !(userLocationMarkerRef.current instanceof L.Marker)) {
-      if (userLocationMarkerRef.current) {
-        userLocationMarkerRef.current.remove();
-      }
+      if (userLocationMarkerRef.current) userLocationMarkerRef.current.remove();
       userLocationMarkerRef.current = L.marker([liveNavCoord.lat, liveNavCoord.lng], {
-        icon,
+        icon: createStaticCompassArrowIcon(),
         zIndexOffset: 1500,
         interactive: false,
       }).addTo(map);
+      if (smoothHeadingRef.current !== null) {
+        applyArrowRotationDom(smoothHeadingRef.current);
+      }
     } else {
       userLocationMarkerRef.current.setLatLng([liveNavCoord.lat, liveNavCoord.lng]);
-      userLocationMarkerRef.current.setIcon(icon);
     }
-    map.panTo([liveNavCoord.lat, liveNavCoord.lng], { animate: true, duration: 0.35 });
-  }, [liveNavCoord, liveHeadingDeg]);
+
+    if (followUser) {
+      map.panTo([liveNavCoord.lat, liveNavCoord.lng], { animate: true, duration: 0.45 });
+    }
+  }, [liveNavCoord, followUser]);
 
   // Render verified GeoJSON campus perimeter & clickable building footprints
   useEffect(() => {
@@ -356,19 +426,14 @@ export function CampusLeafletMap({
     geoGroup.clearLayers();
 
     const buildingById = new Map<number, Building>();
-    for (const b of buildings) {
-      buildingById.set(b.building_id, b);
-    }
+    for (const b of buildings) buildingById.set(b.building_id, b);
 
     for (const item of geometries) {
       if (!item.geometry) continue;
       const isCampus = item.entity_type === 'CAMPUS_BOUNDARY';
       const matchedBuilding =
         item.entity_type === 'BUILDING_FOOTPRINT' ? buildingById.get(item.mysql_id) : undefined;
-
-      if (!isCampus && buildings.length > 0 && !matchedBuilding) {
-        continue;
-      }
+      if (!isCampus && buildings.length > 0 && !matchedBuilding) continue;
 
       const isSelectedFootprint =
         item.entity_type === 'BUILDING_FOOTPRINT' && item.mysql_id === selectedBuildingId;
@@ -381,7 +446,7 @@ export function CampusLeafletMap({
             geometry: item.geometry,
           } as never,
           {
-            interactive: !isCampus && Boolean(matchedBuilding),
+            interactive: !isCampus && Boolean(matchedBuilding) && !isNavigating,
             style: () =>
               isCampus
                 ? {
@@ -400,29 +465,20 @@ export function CampusLeafletMap({
           }
         );
 
-        if (matchedBuilding) {
-          layer.bindTooltip(
-            `${matchedBuilding.building_name} (${matchedBuilding.building_code})`,
-            {
-              sticky: true,
-              direction: 'top',
-              className: 'rvce-map-tooltip',
-            }
-          );
+        if (matchedBuilding && !isNavigating) {
           layer.on('click', (ev: L.LeafletEvent) => {
             L.DomEvent.stopPropagation(ev);
             onSelectBuilding?.(matchedBuilding);
           });
         }
-
         layer.addTo(geoGroup);
       } catch {
         // Ignore malformed geometry
       }
     }
-  }, [geometries, buildings, selectedBuildingId, onSelectBuilding]);
+  }, [geometries, buildings, selectedBuildingId, isNavigating, onSelectBuilding]);
 
-  // Render Active Campus Navigation Route + Origin (A) / Destination (B) Pins
+  // Render Active Campus Navigation Route (Grey Walked Trail + Vivid Blue Remaining Route + A/B Pins)
   useEffect(() => {
     const rLayer = routeLayerRef.current;
     const map = mapRef.current;
@@ -435,7 +491,7 @@ export function CampusLeafletMap({
       L.polyline(travelledCoordinates, {
         color: '#94A3B8',
         weight: 6,
-        opacity: 0.78,
+        opacity: 0.8,
         lineCap: 'round',
         lineJoin: 'round',
         interactive: false,
@@ -450,12 +506,9 @@ export function CampusLeafletMap({
     if (activeRoute && legsToDraw.length > 0) {
       for (const leg of legsToDraw) {
         if (!leg.coordinates || leg.coordinates.length < 2) continue;
-        for (const pt of leg.coordinates) {
-          boundsPoints.push([pt[0], pt[1]]);
-        }
+        for (const pt of leg.coordinates) boundsPoints.push([pt[0], pt[1]]);
 
         if (leg.leg_type === 'DRIVE') {
-          // Vehicle Road Casing + Solid Primary Line
           L.polyline(leg.coordinates, {
             color: '#FFFFFF',
             weight: 9,
@@ -464,7 +517,6 @@ export function CampusLeafletMap({
             lineJoin: 'round',
             interactive: false,
           }).addTo(rLayer);
-
           L.polyline(leg.coordinates, {
             color: '#1D4ED8',
             weight: 5.5,
@@ -474,19 +526,17 @@ export function CampusLeafletMap({
             interactive: false,
           }).addTo(rLayer);
         } else if (leg.leg_type === 'WALK') {
-          // Pedestrian Walkway Halo + High-Contrast Dashed Walking Line
           L.polyline(leg.coordinates, {
             color: '#FFFFFF',
-            weight: 8,
+            weight: 8.5,
             opacity: 0.94,
             lineCap: 'round',
             lineJoin: 'round',
             interactive: false,
           }).addTo(rLayer);
-
           L.polyline(leg.coordinates, {
             color: '#0284C7',
-            weight: 5,
+            weight: 5.2,
             opacity: 0.98,
             dashArray: '8 9',
             lineCap: 'round',
@@ -494,7 +544,6 @@ export function CampusLeafletMap({
             interactive: false,
           }).addTo(rLayer);
         } else {
-          // Short Entrance / Access Connector
           L.polyline(leg.coordinates, {
             color: '#475569',
             weight: 3.5,
@@ -507,45 +556,47 @@ export function CampusLeafletMap({
       }
     }
 
-    if (originPoint) {
-      const mOrigin = L.marker([originPoint.lat, originPoint.lng], {
+    if (originPoint && !isNavigating) {
+      L.marker([originPoint.lat, originPoint.lng], {
         icon: createEndpointIcon('ORIGIN'),
         zIndexOffset: 1100,
-      }).bindTooltip(`Start: ${originPoint.label}`, {
-        direction: 'top',
-        offset: [0, -14],
-        className: 'rvce-map-tooltip',
-      });
-      mOrigin.addTo(rLayer);
+      }).addTo(rLayer);
       boundsPoints.push([originPoint.lat, originPoint.lng]);
     }
 
     if (destinationPoint) {
-      const mDest = L.marker([destinationPoint.lat, destinationPoint.lng], {
+      L.marker([destinationPoint.lat, destinationPoint.lng], {
         icon: createEndpointIcon('DESTINATION'),
         zIndexOffset: 1120,
-      }).bindTooltip(`Destination: ${destinationPoint.label}`, {
-        direction: 'top',
-        offset: [0, -14],
-        className: 'rvce-map-tooltip',
-      });
-      mDest.addTo(rLayer);
+      }).addTo(rLayer);
       boundsPoints.push([destinationPoint.lat, destinationPoint.lng]);
     }
 
-    if (activeRoute && !isNavigating && boundsPoints.length >= 2) {
-      const bounds = L.latLngBounds(boundsPoints);
-      map.fitBounds(bounds, { padding: [54, 54], maxZoom: 18 });
+    const routeKey = activeRoute
+      ? `${activeRoute.from.lat},${activeRoute.from.lng}-${activeRoute.to.lat},${activeRoute.to.lng}-${activeRoute.mode}`
+      : null;
+
+    if (activeRoute && !isNavigating && boundsPoints.length >= 2 && routeKey !== lastFittedRouteKeyRef.current) {
+      lastFittedRouteKeyRef.current = routeKey;
+      map.fitBounds(L.latLngBounds(boundsPoints), {
+        paddingTopLeft: [36, 140],
+        paddingBottomRight: [36, 180],
+        maxZoom: 18,
+      });
+    }
+    if (!activeRoute) {
+      lastFittedRouteKeyRef.current = null;
     }
   }, [activeRoute, originPoint, destinationPoint, isNavigating, travelledCoordinates, remainingLegs]);
 
-  // Render Building & Outdoor Facility Markers
+  // Render Building & Outdoor Facility Markers (hidden during active navigation for clean Google Maps look)
   useEffect(() => {
     const layer = markersLayerRef.current;
     const map = mapRef.current;
     if (!layer || !map) return;
 
     layer.clearLayers();
+    if (isNavigating) return;
 
     for (const bldg of buildings) {
       const isSelected = bldg.building_id === selectedBuildingId;
@@ -553,23 +604,16 @@ export function CampusLeafletMap({
         icon: createPinIcon(isSelected, 'BUILDING'),
         zIndexOffset: isSelected ? 900 : 100,
       });
-
       marker.bindTooltip(`${bldg.building_name} (${bldg.building_code})`, {
         direction: 'top',
         offset: [0, -20],
         className: 'rvce-map-tooltip',
       });
-
-      marker.on('click', () => {
-        onSelectBuilding?.(bldg);
-      });
-
+      marker.on('click', () => onSelectBuilding?.(bldg));
       marker.addTo(layer);
 
       if (isSelected && !activeRoute) {
-        map.flyTo([bldg.latitude, bldg.longitude], Math.max(map.getZoom(), 18), {
-          duration: 0.55,
-        });
+        map.flyTo([bldg.latitude, bldg.longitude], Math.max(map.getZoom(), 18), { duration: 0.45 });
       }
     }
 
@@ -582,23 +626,16 @@ export function CampusLeafletMap({
         icon: createPinIcon(isSelected, 'FACILITY'),
         zIndexOffset: isSelected ? 850 : 50,
       });
-
       marker.bindTooltip(fac.facility_name, {
         direction: 'top',
         offset: [0, -20],
         className: 'rvce-map-tooltip',
       });
-
-      marker.on('click', () => {
-        onSelectFacility?.(fac);
-      });
-
+      marker.on('click', () => onSelectFacility?.(fac));
       marker.addTo(layer);
 
       if (isSelected && !activeRoute) {
-        map.flyTo([fac.latitude, fac.longitude], Math.max(map.getZoom(), 18), {
-          duration: 0.55,
-        });
+        map.flyTo([fac.latitude, fac.longitude], Math.max(map.getZoom(), 18), { duration: 0.45 });
       }
     }
   }, [
@@ -607,13 +644,14 @@ export function CampusLeafletMap({
     selectedBuildingId,
     selectedFacilityId,
     activeRoute,
+    isNavigating,
     onSelectBuilding,
     onSelectFacility,
   ]);
 
   const handleResetToCampus = () => {
     setGeoNotice(null);
-    mapRef.current?.flyTo([initLat, initLng], initZoom, { duration: 0.5 });
+    mapRef.current?.flyTo([initLat, initLng], initZoom, { duration: 0.45 });
   };
 
   const handleLocateUser = () => {
@@ -626,26 +664,21 @@ export function CampusLeafletMap({
       (pos) => {
         const { latitude, longitude } = pos.coords;
         if (!mapRef.current) return;
-        if (userLocationMarkerRef.current) {
-          userLocationMarkerRef.current.remove();
+        if (!isNavigating) {
+          if (userLocationMarkerRef.current) userLocationMarkerRef.current.remove();
+          userLocationMarkerRef.current = L.circleMarker([latitude, longitude], {
+            radius: 8,
+            color: '#FFFFFF',
+            weight: 2.5,
+            fillColor: '#2563EB',
+            fillOpacity: 1,
+          }).addTo(mapRef.current);
         }
-        userLocationMarkerRef.current = L.circleMarker([latitude, longitude], {
-          radius: 8,
-          color: '#FFFFFF',
-          weight: 2.5,
-          fillColor: '#0284C7',
-          fillOpacity: 1,
-        })
-          .bindTooltip('Your Current Location', { direction: 'top', className: 'rvce-map-tooltip' })
-          .addTo(mapRef.current);
-
-        mapRef.current.flyTo([latitude, longitude], 18, { duration: 0.6 });
+        mapRef.current.flyTo([latitude, longitude], 18, { duration: 0.5 });
         onUserGpsLocated?.(latitude, longitude);
       },
       () => {
-        setGeoNotice(
-          'Location permission was declined or unavailable. You can click anywhere on the campus map to set your starting spot.'
-        );
+        setGeoNotice('Location permission declined. Allow GPS in browser settings to locate yourself.');
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
@@ -657,11 +690,10 @@ export function CampusLeafletMap({
 
       {/* Active Map Point-Picking Banner */}
       {pickingTarget && !previewMode && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[550] bg-[#202938] text-white px-4 py-2 rounded-full shadow-md text-xs font-semibold flex items-center gap-2.5">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[550] bg-[#202938] text-white px-4 py-2 rounded-full shadow-md text-xs font-semibold flex items-center gap-2">
           <MousePointerClick className="w-4 h-4 text-sky-300 shrink-0" />
           <span>
-            Click anywhere on the campus map (or select a building) to set{' '}
-            {pickingTarget === 'ORIGIN' ? 'your Starting Spot' : 'your Destination'}
+            Tap anywhere on map for {pickingTarget === 'ORIGIN' ? 'Start (A)' : 'Destination (B)'}
           </span>
           {onCancelPicking && (
             <button
@@ -675,79 +707,56 @@ export function CampusLeafletMap({
         </div>
       )}
 
-      {/* Map Floating Controls (Reset to Campus + Optional Device Location) */}
+      {/* Clean Minimal Floating Map Controls (Right Side) */}
       {!previewMode && (
-        <div className="absolute top-3 right-3 z-[500] flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={handleResetToCampus}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white text-xs font-semibold text-[#202938] border border-[#E2E8F0] shadow-sm hover:bg-[#EDF2FA] hover:text-[#27447E] transition-colors cursor-pointer"
-            title="Reset map view to RVCE campus centre"
-          >
-            <Compass className="w-4 h-4 text-[#27447E]" />
-            Reset to Campus
-          </button>
+        <div className={`absolute ${controlsTopOffsetClass} right-3 z-[500] flex flex-col items-end gap-2`}>
+          {isNavigating && !followUser && onRecenterFollow && (
+            <button
+              type="button"
+              onClick={onRecenterFollow}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#0F766E] text-white text-xs font-bold shadow-md hover:bg-[#115E59] cursor-pointer"
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              Re-center
+            </button>
+          )}
           <button
             type="button"
             onClick={handleLocateUser}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white text-xs font-semibold text-[#202938] border border-[#E2E8F0] shadow-sm hover:bg-[#EDF2FA] hover:text-[#27447E] transition-colors cursor-pointer"
-            title="Show your current device position (requires permission)"
+            className="w-10 h-10 rounded-full bg-white text-[#27447E] border border-[#E2E8F0] shadow-md flex items-center justify-center hover:bg-[#EDF2FA] cursor-pointer"
+            title="My Live GPS Location"
           >
-            <LocateFixed className="w-4 h-4 text-[#27447E]" />
-            My Location
+            <LocateFixed className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleResetToCampus}
+            className="w-10 h-10 rounded-full bg-white text-[#27447E] border border-[#E2E8F0] shadow-md flex items-center justify-center hover:bg-[#EDF2FA] cursor-pointer"
+            title="Reset to RVCE Campus"
+          >
+            <Compass className="w-5 h-5" />
           </button>
         </div>
       )}
 
-      {/* Route Legend Pill when Active Route is Drawn */}
-      {activeRoute && !previewMode && (
-        <div className="absolute bottom-7 left-3 z-[500] bg-white/95 backdrop-blur-xs border border-[#E2E8F0] rounded-md px-3 py-2 shadow-sm flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#202938]">
-          {activeRoute.mode === 'VEHICLE' && (
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-5 h-1.5 rounded-full bg-[#1D4ED8] inline-block" />
-              Vehicle Road
-            </span>
-          )}
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-5 border-t-2 border-dashed border-[#0284C7] inline-block" />
-            Walking Path
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-3.5 h-3.5 rounded-full bg-[#15803D] text-white text-[9px] font-bold inline-flex items-center justify-center">
-              A
-            </span>
-            Start
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-3.5 h-3.5 rounded-full bg-[#DC2626] text-white text-[9px] font-bold inline-flex items-center justify-center">
-              B
-            </span>
-            Destination
-          </span>
-        </div>
-      )}
-
-      {/* Tile Provider Offline / Fallback Banner */}
+      {/* Tile Provider Offline Notice */}
       {tileError && (
-        <div className="absolute top-3 left-3 right-36 z-[500] bg-amber-50 border border-amber-200 rounded-md px-3.5 py-2 text-xs text-amber-900 flex items-center gap-2 shadow-sm">
+        <div className="absolute top-3 left-3 right-16 z-[500] bg-amber-50 border border-amber-200 rounded-md px-3 py-2 text-xs text-amber-900 flex items-center gap-2 shadow-sm">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-          <span>
-            Outdoor map tiles are temporarily unreachable. Campus directory search, building pins,
-            and routing remain available.
-          </span>
+          <span>Map tiles temporarily unreachable. Campus routing remains available.</span>
         </div>
       )}
 
       {/* Geolocation Permission Notice */}
       {geoNotice && (
-        <div className="absolute bottom-8 left-3 max-w-sm z-[500] bg-white border border-[#E2E8F0] rounded-md px-3 py-2 text-xs text-[#202938] shadow-sm flex items-center justify-between gap-3">
+        <div className="absolute bottom-24 left-3 right-3 max-w-sm z-[550] bg-white border border-[#E2E8F0] rounded-lg px-3.5 py-2.5 text-xs text-[#202938] shadow-md flex items-center justify-between gap-3">
           <span>{geoNotice}</span>
           <button
             type="button"
             onClick={() => setGeoNotice(null)}
-            className="text-[#27447E] font-semibold hover:underline shrink-0 cursor-pointer"
+            className="text-[#27447E] font-semibold shrink-0 cursor-pointer"
           >
-            Dismiss
+            OK
           </button>
         </div>
       )}

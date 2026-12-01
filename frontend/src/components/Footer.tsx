@@ -78,21 +78,9 @@ export function Footer() {
               <li className="flex items-start gap-1.5">
                 <Shield className="w-3.5 h-3.5 text-[#27447E] shrink-0 mt-0.5" />
                 <span>
-                  Visitor records are access-restricted to authorised RVCE reception and security
-                  personnel under institutional data-minimisation policy.
+                  Indoor floor plans and faculty directory are protected by @rvce.edu.in Google
+                  Single Sign-On.
                 </span>
-              </li>
-              <li>
-                Outdoor map data{' '}
-                <a
-                  href="https://www.openstreetmap.org/copyright"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[#27447E] hover:underline font-medium"
-                >
-                  © OpenStreetMap contributors
-                </a>{' '}
-                (ODbL).
               </li>
               <li>
                 <a
@@ -107,13 +95,6 @@ export function Footer() {
               </li>
             </ul>
           </div>
-        </div>
-
-        <div className="mt-8 pt-6 border-t border-[#E2E8F0] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#64748B]">
-          <span>
-            © {new Date().getFullYear()} Rashtreeya Sikshana Samithi Trust — RV College of Engineering. All rights reserved.
-          </span>
-          <span>Campus Navigation &amp; Visitor Management Digital Service</span>
         </div>
       </div>
     </footer>

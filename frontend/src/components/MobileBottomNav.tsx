@@ -1,30 +1,17 @@
-import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   Compass,
   Home,
   Layers,
-  Server,
   Sparkles,
   Users,
 } from 'lucide-react';
-import {
-  getConnectionState,
-  subscribeConnectionState,
-  type ConnectionState,
-} from '../services/api';
 
 interface MobileBottomNavProps {
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
 }
 
-export function MobileBottomNav({ onOpenSettings }: MobileBottomNavProps) {
-  const [connState, setConnState] = useState<ConnectionState>(getConnectionState());
-
-  useEffect(() => {
-    return subscribeConnectionState(setConnState);
-  }, []);
-
+export function MobileBottomNav(_props: MobileBottomNavProps) {
   const navItems = [
     { to: '/', label: 'Home', icon: Home, end: true },
     { to: '/map', label: 'Map', icon: Compass, end: false },
@@ -36,10 +23,10 @@ export function MobileBottomNav({ onOpenSettings }: MobileBottomNavProps) {
   return (
     <nav
       aria-label="Mobile Bottom Navigation"
-      className="fixed bottom-0 left-0 right-0 z-[1000] lg:hidden bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
-      style={{ paddingBottom: 'env(safe-area-inset-bottom, 8px)' }}
+      className="fixed bottom-0 left-0 right-0 z-[1000] lg:hidden bg-white border-t border-slate-200 shadow-[0_-2px_12px_rgba(0,0,0,0.06)]"
+      style={{ paddingBottom: 'env(safe-area-inset-bottom, 6px)' }}
     >
-      <div className="flex items-center justify-around h-15 px-1 max-w-lg mx-auto">
+      <div className="flex items-center justify-around h-14 px-1 max-w-lg mx-auto">
         {navItems.map((item) => {
           const Icon = item.icon;
           return (
@@ -74,26 +61,6 @@ export function MobileBottomNav({ onOpenSettings }: MobileBottomNavProps) {
             </NavLink>
           );
         })}
-
-        {/* Server & Offline Status Quick Switcher */}
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="flex flex-col items-center justify-center flex-1 h-full py-1 text-[11px] font-medium text-slate-500 hover:text-slate-700 active:scale-95 select-none transition-colors relative"
-          title="Server Connection Settings"
-        >
-          <div className="p-1 relative">
-            <Server className="w-5 h-5 text-slate-500" />
-            <span
-              className={`absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
-                connState === 'ONLINE' ? 'bg-emerald-500' : 'bg-amber-500'
-              }`}
-            />
-          </div>
-          <span className="leading-tight mt-0.5">
-            {connState === 'ONLINE' ? 'Online' : 'Offline'}
-          </span>
-        </button>
       </div>
     </nav>
   );
