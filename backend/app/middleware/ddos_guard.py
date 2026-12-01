@@ -127,35 +127,41 @@ class AntiDDoSAndCacheMiddleware(BaseHTTPMiddleware):
         is_script_agent = (not ua) or any(sig in ua for sig in _SCRIPT_BOT_SIGNATURES)
 
         if path.startswith("/api/v1/auth/"):
-            per_min_limit = 8 if is_script_agent else 20
-            burst_5s_limit = 4 if is_script_agent else 8
+            tier = "auth"
+            per_min_limit = 10 if is_script_agent else 40
+            burst_5s_limit = 4 if is_script_agent else 15
         elif path in ("/api/v1/assistant/ask", "/api/v1/navigation/route", "/api/v1/search"):
-            per_min_limit = 8 if is_script_agent else 35
-            burst_5s_limit = 4 if is_script_agent else 12
+            tier = "heavy"
+            per_min_limit = 10 if is_script_agent else 60
+            burst_5s_limit = 4 if is_script_agent else 18
         else:
-            per_min_limit = 12 if is_script_agent else 90
-            burst_5s_limit = 5 if is_script_agent else 25
+            tier = "std"
+            per_min_limit = 15 if is_script_agent else 180
+            burst_5s_limit = 6 if is_script_agent else 50
 
-        # 4. Sliding 5-second burst check + 60-second window check
-        burst_q = self._ip_burst[ip]
+        # 4. Per-tier sliding 5-second burst check + 60-second window check
+        # Separating burst buckets by tier ensures initial SPA page-load GETs never trip
+        # the auth or AI assistant burst limits for legitimate students/visitors on shared Wi-Fi.
+        burst_key = f"{ip}:{tier}"
+        burst_q = self._ip_burst[burst_key]
         while burst_q and now - burst_q[0] > 5.0:
             burst_q.popleft()
         if len(burst_q) >= burst_5s_limit:
-            jailed = self._record_strike_and_check_jail(ip, now)
+            jailed = self._record_strike_and_check_jail(ip, now) if is_script_agent else False
             return JSONResponse(
                 status_code=429,
-                headers={"Retry-After": str(JAIL_DURATION_SECONDS if jailed else 10)},
+                headers={"Retry-After": str(JAIL_DURATION_SECONDS if jailed else 5)},
                 content={
                     "detail": (
                         "Repeated burst flooding detected. IP temporarily blocked for 10 minutes."
                         if jailed
-                        else "Too many requests in a short burst. Please slow down."
+                        else "Too many requests in a short burst. Please wait a few seconds."
                     )
                 },
             )
         burst_q.append(now)
 
-        bucket_key = f"{ip}:{'heavy' if path in ('/api/v1/assistant/ask', '/api/v1/navigation/route', '/api/v1/search') else 'std'}"
+        bucket_key = f"{ip}:{tier}"
         win_q = self._ip_windows[bucket_key]
         while win_q and now - win_q[0] > 60.0:
             win_q.popleft()
@@ -163,7 +169,7 @@ class AntiDDoSAndCacheMiddleware(BaseHTTPMiddleware):
             jailed = self._record_strike_and_check_jail(ip, now)
             return JSONResponse(
                 status_code=429,
-                headers={"Retry-After": str(JAIL_DURATION_SECONDS if jailed else 30)},
+                headers={"Retry-After": str(JAIL_DURATION_SECONDS if jailed else 20)},
                 content={
                     "detail": (
                         "Rate limit exceeded repeatedly. IP temporarily blocked for 10 minutes."

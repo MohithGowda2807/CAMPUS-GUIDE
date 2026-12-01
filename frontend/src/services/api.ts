@@ -466,15 +466,19 @@ export const campusApi = {
 
   askAssistant: async (
     query: string,
-    history?: Array<{ role: 'user' | 'assistant'; text: string }>
+    history?: Array<{ role: 'user' | 'assistant'; text: string; context_topic?: string }>
   ): Promise<{
     answer: string;
     intent: string;
     confidence: string;
     latency_ms: number;
+    context_topic?: string;
     follow_up_suggestions: string[];
+    suggestions?: string[];
+    sources?: Array<{ title: string; url: string }>;
     cards: Array<{
-      kind: 'BUILDING' | 'DEPARTMENT' | 'ROOM' | 'FACULTY' | 'FACILITY';
+      kind: 'BUILDING' | 'DEPARTMENT' | 'ROOM' | 'FACULTY' | 'FACILITY' | 'ROUTE' | 'KNOWLEDGE';
+      card_type?: string;
       id: number;
       title: string;
       subtitle: string;
@@ -485,12 +489,17 @@ export const campusApi = {
       latitude?: number | null;
       longitude?: number | null;
       availability?: string | null;
+      source_url?: string | null;
     }>;
   }> => {
-    return request('/assistant/ask', {
-      method: 'POST',
-      body: JSON.stringify({ query, history }),
-    });
+    return request(
+      '/assistant/ask',
+      {
+        method: 'POST',
+        body: JSON.stringify({ query, history }),
+      },
+      15000
+    );
   },
 
   login: async (
