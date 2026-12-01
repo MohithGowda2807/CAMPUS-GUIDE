@@ -53,16 +53,16 @@ interface CampusLeafletMapProps {
 }
 
 function createPinIcon(selected: boolean, kind: 'BUILDING' | 'FACILITY'): L.DivIcon {
-  const fill = selected ? '#1D3563' : kind === 'BUILDING' ? '#27447E' : '#335C67';
-  const size = selected ? 32 : 24;
+  const fill = selected ? '#DC2626' : kind === 'BUILDING' ? '#27447E' : '#0F766E';
+  const size = selected ? 30 : 20;
   const ring = selected
-    ? `<circle cx="18" cy="18" r="16" fill="none" stroke="#27447E" stroke-width="2" stroke-opacity="0.35"/>`
+    ? `<circle cx="18" cy="18" r="16" fill="none" stroke="#DC2626" stroke-width="2" stroke-opacity="0.35"/>`
     : '';
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 36 36">
       ${ring}
       <path d="M18 4C11.9 4 7 8.9 7 15c0 8.2 11 17 11 17s11-8.8 11-17c0-6.1-4.9-11-11-11z"
-            fill="${fill}" stroke="#FFFFFF" stroke-width="2"/>
+            fill="${fill}" stroke="#FFFFFF" stroke-width="2.2"/>
       <circle cx="18" cy="15" r="4.2" fill="#FFFFFF"/>
     </svg>
   `;
@@ -707,14 +707,14 @@ export function CampusLeafletMap({
         </div>
       )}
 
-      {/* Clean Minimal Floating Map Controls (Right Side) */}
+      {/* Clean Minimal Floating Map Controls — Positioned at Bottom-Right (Google Maps style, NEVER overlaps top cards!) */}
       {!previewMode && (
-        <div className={`absolute ${controlsTopOffsetClass} right-3 z-[500] flex flex-col items-end gap-2`}>
+        <div className={`absolute ${controlsTopOffsetClass} right-3 z-[640] flex flex-col items-end gap-2.5`}>
           {isNavigating && !followUser && onRecenterFollow && (
             <button
               type="button"
               onClick={onRecenterFollow}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#0F766E] text-white text-xs font-bold shadow-md hover:bg-[#115E59] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#0F766E] text-white text-xs font-bold shadow-lg active:scale-95 transition-transform cursor-pointer"
             >
               <Navigation className="w-3.5 h-3.5" />
               Re-center
@@ -723,7 +723,7 @@ export function CampusLeafletMap({
           <button
             type="button"
             onClick={handleLocateUser}
-            className="w-10 h-10 rounded-full bg-white text-[#27447E] border border-[#E2E8F0] shadow-md flex items-center justify-center hover:bg-[#EDF2FA] cursor-pointer"
+            className="w-11 h-11 rounded-full bg-white text-[#27447E] border border-[#CBD5E1] shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
             title="My Live GPS Location"
           >
             <LocateFixed className="w-5 h-5" />
@@ -731,7 +731,7 @@ export function CampusLeafletMap({
           <button
             type="button"
             onClick={handleResetToCampus}
-            className="w-10 h-10 rounded-full bg-white text-[#27447E] border border-[#E2E8F0] shadow-md flex items-center justify-center hover:bg-[#EDF2FA] cursor-pointer"
+            className="w-11 h-11 rounded-full bg-white text-[#27447E] border border-[#CBD5E1] shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
             title="Reset to RVCE Campus"
           >
             <Compass className="w-5 h-5" />

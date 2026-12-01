@@ -8,6 +8,7 @@ import uuid
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -20,6 +21,7 @@ from backend.app.auth.data_protection import SensitiveLogRedactor, install_log_r
 from backend.app.auth.dev_oidc_sandbox import router as dev_oidc_router
 from backend.app.config.database import check_databases_health
 from backend.app.config.settings import get_settings
+from backend.app.middleware.ddos_guard import AntiDDoSAndCacheMiddleware
 
 
 def _configure_file_logging() -> logging.Logger:
@@ -47,16 +49,20 @@ def create_app() -> FastAPI:
     settings = get_settings()
     settings.validate_security_posture()
 
-    # Disable interactive OpenAPI/Swagger endpoints in production so internal API surface is not exposed
+    # Disable interactive OpenAPI/Swagger endpoints in production or public Render cloud so classmates cannot scrape APIs
+    import os
+    hide_docs = settings.is_production or bool(os.environ.get("RENDER"))
     app = FastAPI(
         title=settings.APP_NAME,
         version="2.2.0",
         description="Official Campus Navigation, Facility Directory & Staff Portal API for R. V. College of Engineering.",
-        docs_url=None if settings.is_production else "/docs",
-        redoc_url=None if settings.is_production else "/redoc",
-        openapi_url=None if settings.is_production else "/openapi.json",
+        docs_url=None if hide_docs else "/docs",
+        redoc_url=None if hide_docs else "/redoc",
+        openapi_url=None if hide_docs else "/openapi.json",
     )
 
+    app.add_middleware(GZipMiddleware, minimum_size=800)
+    app.add_middleware(AntiDDoSAndCacheMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

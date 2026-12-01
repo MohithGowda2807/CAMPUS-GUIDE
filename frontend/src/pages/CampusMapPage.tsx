@@ -1146,8 +1146,9 @@ export function CampusMapPage() {
 
         {/* ==================== FULL-SCREEN INTERACTIVE MAP + GOOGLE MAPS MOBILE OVERLAYS ==================== */}
         <main
+          data-fullscreen-map="true"
           className={`flex-1 relative ${
-            liveNavActive ? 'fixed inset-0 z-[1100] lg:static lg:z-auto' : 'pb-14 lg:pb-0'
+            liveNavActive ? 'fixed inset-0 z-[1100] lg:static lg:z-auto' : 'h-full'
           }`}
         >
           <CampusLeafletMap
@@ -1187,10 +1188,12 @@ export function CampusMapPage() {
             }}
             controlsTopOffsetClass={
               liveNavActive
-                ? 'top-36 lg:top-28'
+                ? 'bottom-52 lg:bottom-8'
                 : directionsOpen
-                  ? 'top-44 lg:top-3'
-                  : 'top-20 lg:top-3'
+                  ? 'bottom-64 lg:bottom-8'
+                  : selectedBuildingDetail || selectedFacility
+                    ? 'bottom-56 lg:bottom-8'
+                    : 'bottom-20 lg:bottom-8'
             }
           />
 
