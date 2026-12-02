@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { CampusLeafletMap } from '../components/CampusLeafletMap';
+import { CampusPlaceSearchInput, type PlaceOption } from '../components/CampusPlaceSearchInput';
 import { Header } from '../components/Header';
 import { AvailabilityBadge, VerificationBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
@@ -206,12 +207,13 @@ export function CampusMapPage() {
   }, []);
 
   const quickPlaceOptions = useMemo(() => {
-    const opts: Array<{ key: string; point: NavigationPoint; group: 'Buildings' | 'Facilities' }> =
-      [];
+    const opts: PlaceOption[] = [];
     for (const b of buildings) {
       opts.push({
         key: `B-${b.building_id}`,
         group: 'Buildings',
+        code: b.building_code,
+        keywords: `${b.building_type} ${b.description || ''}`,
         point: {
           label: `${b.building_name} (${b.building_code})`,
           lat: b.latitude,
@@ -226,6 +228,8 @@ export function CampusMapPage() {
         opts.push({
           key: `F-${fc.facility_id}`,
           group: 'Facilities',
+          code: fc.category.replace(/_/g, ' '),
+          keywords: `${fc.category} ${fc.description || ''} ${fc.building_name || ''}`,
           point: {
             label: fc.facility_name,
             lat: fc.latitude,
@@ -757,53 +761,19 @@ export function CampusMapPage() {
                 <span className="w-5 h-5 rounded-full bg-[#15803D] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                   A
                 </span>
-                <select
-                  aria-label="Starting Point"
-                  value={
-                    originPoint
-                      ? quickPlaceOptions.find(
-                          (o) =>
-                            Math.abs(o.point.lat - originPoint.lat) < 1e-5 &&
-                            Math.abs(o.point.lng - originPoint.lng) < 1e-5
-                        )?.key ?? '__CUSTOM_ORIGIN__'
-                      : ''
-                  }
-                  onChange={(e) => {
-                    const found = quickPlaceOptions.find((o) => o.key === e.target.value);
-                    if (found) setOriginPoint(found.point);
-                  }}
-                  className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-[#CBD5E1] rounded-md font-medium outline-none"
-                >
-                  <option value="">Select starting point…</option>
-                  {originPoint &&
-                    !quickPlaceOptions.some(
-                      (o) =>
-                        Math.abs(o.point.lat - originPoint.lat) < 1e-5 &&
-                        Math.abs(o.point.lng - originPoint.lng) < 1e-5
-                    ) && <option value="__CUSTOM_ORIGIN__">{originPoint.label}</option>}
-                  <optgroup label="Campus Buildings">
-                    {quickPlaceOptions
-                      .filter((o) => o.group === 'Buildings')
-                      .map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.point.label}
-                        </option>
-                      ))}
-                  </optgroup>
-                  <optgroup label="Amenities & Gates">
-                    {quickPlaceOptions
-                      .filter((o) => o.group === 'Facilities')
-                      .map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.point.label}
-                        </option>
-                      ))}
-                  </optgroup>
-                </select>
+                <CampusPlaceSearchInput
+                  ariaLabel="Starting Point"
+                  placeholder="Search start (e.g. Main Gate, CSE, GPS)..."
+                  value={originPoint}
+                  options={quickPlaceOptions}
+                  onSelect={(pt) => setOriginPoint(pt)}
+                  onUseGps={handleUseGpsOrigin}
+                  locatingGps={locatingGps}
+                />
                 <button
                   type="button"
                   onClick={handleUseGpsOrigin}
-                  className="p-1.5 rounded border border-[#CBD5E1] bg-white text-[#27447E] hover:bg-[#EDF2FA] cursor-pointer shrink-0"
+                  className="p-1.5 rounded border border-[var(--rvce-border)] bg-[var(--rvce-surface)] text-[var(--rvce-primary)] hover:bg-[var(--rvce-primary-soft)] cursor-pointer shrink-0"
                   title="Use my live GPS as Start"
                 >
                   <LocateFixed className="w-3.5 h-3.5" />
@@ -814,49 +784,13 @@ export function CampusMapPage() {
                 <span className="w-5 h-5 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                   B
                 </span>
-                <select
-                  aria-label="Destination"
-                  value={
-                    destinationPoint
-                      ? quickPlaceOptions.find(
-                          (o) =>
-                            Math.abs(o.point.lat - destinationPoint.lat) < 1e-5 &&
-                            Math.abs(o.point.lng - destinationPoint.lng) < 1e-5
-                        )?.key ?? '__CUSTOM_DEST__'
-                      : ''
-                  }
-                  onChange={(e) => {
-                    const found = quickPlaceOptions.find((o) => o.key === e.target.value);
-                    if (found) setDestinationPoint(found.point);
-                  }}
-                  className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-[#CBD5E1] rounded-md font-medium outline-none"
-                >
-                  <option value="">Choose destination…</option>
-                  {destinationPoint &&
-                    !quickPlaceOptions.some(
-                      (o) =>
-                        Math.abs(o.point.lat - destinationPoint.lat) < 1e-5 &&
-                        Math.abs(o.point.lng - destinationPoint.lng) < 1e-5
-                    ) && <option value="__CUSTOM_DEST__">{destinationPoint.label}</option>}
-                  <optgroup label="Campus Buildings">
-                    {quickPlaceOptions
-                      .filter((o) => o.group === 'Buildings')
-                      .map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.point.label}
-                        </option>
-                      ))}
-                  </optgroup>
-                  <optgroup label="Amenities & Food">
-                    {quickPlaceOptions
-                      .filter((o) => o.group === 'Facilities')
-                      .map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.point.label}
-                        </option>
-                      ))}
-                  </optgroup>
-                </select>
+                <CampusPlaceSearchInput
+                  ariaLabel="Destination"
+                  placeholder="Search destination (e.g. Mingos, EEE, Library)..."
+                  value={destinationPoint}
+                  options={quickPlaceOptions}
+                  onSelect={(pt) => setDestinationPoint(pt)}
+                />
               </div>
             </div>
           )}
@@ -1372,40 +1306,20 @@ export function CampusMapPage() {
                     <span className="w-5 h-5 rounded-full bg-[#15803D] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                       A
                     </span>
-                    <select
-                      aria-label="Start location"
-                      value={
-                        originPoint
-                          ? quickPlaceOptions.find(
-                              (o) =>
-                                Math.abs(o.point.lat - originPoint.lat) < 1e-5 &&
-                                Math.abs(o.point.lng - originPoint.lng) < 1e-5
-                            )?.key ?? '__CUSTOM_ORIGIN__'
-                          : ''
-                      }
-                      onChange={(e) => {
-                        const found = quickPlaceOptions.find((o) => o.key === e.target.value);
-                        if (found) setOriginPoint(found.point);
-                      }}
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg font-medium outline-none"
-                    >
-                      <option value="">Select Start (A)…</option>
-                      {originPoint &&
-                        !quickPlaceOptions.some(
-                          (o) =>
-                            Math.abs(o.point.lat - originPoint.lat) < 1e-5 &&
-                            Math.abs(o.point.lng - originPoint.lng) < 1e-5
-                        ) && <option value="__CUSTOM_ORIGIN__">{originPoint.label}</option>}
-                      {quickPlaceOptions.map((o) => (
-                        <option key={`mo-${o.key}`} value={o.key}>
-                          {o.point.label}
-                        </option>
-                      ))}
-                    </select>
+                    <CampusPlaceSearchInput
+                      ariaLabel="Start location"
+                      placeholder="Search Start (A) — CSE, Main Gate, GPS..."
+                      value={originPoint}
+                      options={quickPlaceOptions}
+                      onSelect={(pt) => setOriginPoint(pt)}
+                      onUseGps={handleUseGpsOrigin}
+                      locatingGps={locatingGps}
+                      compact
+                    />
                     <button
                       type="button"
                       onClick={handleUseGpsOrigin}
-                      className="p-1.5 rounded-lg border border-[#CBD5E1] bg-[#EDF2FA] text-[#27447E] shrink-0"
+                      className="p-1.5 rounded-lg border border-[var(--rvce-border)] bg-[var(--rvce-primary-soft)] text-[var(--rvce-primary)] shrink-0"
                       title="Use My Live GPS"
                     >
                       <LocateFixed className="w-4 h-4" />
@@ -1416,36 +1330,14 @@ export function CampusMapPage() {
                     <span className="w-5 h-5 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                       B
                     </span>
-                    <select
-                      aria-label="Destination location"
-                      value={
-                        destinationPoint
-                          ? quickPlaceOptions.find(
-                              (o) =>
-                                Math.abs(o.point.lat - destinationPoint.lat) < 1e-5 &&
-                                Math.abs(o.point.lng - destinationPoint.lng) < 1e-5
-                            )?.key ?? '__CUSTOM_DEST__'
-                          : ''
-                      }
-                      onChange={(e) => {
-                        const found = quickPlaceOptions.find((o) => o.key === e.target.value);
-                        if (found) setDestinationPoint(found.point);
-                      }}
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg font-medium outline-none"
-                    >
-                      <option value="">Choose Destination (B)…</option>
-                      {destinationPoint &&
-                        !quickPlaceOptions.some(
-                          (o) =>
-                            Math.abs(o.point.lat - destinationPoint.lat) < 1e-5 &&
-                            Math.abs(o.point.lng - destinationPoint.lng) < 1e-5
-                        ) && <option value="__CUSTOM_DEST__">{destinationPoint.label}</option>}
-                      {quickPlaceOptions.map((o) => (
-                        <option key={`md-${o.key}`} value={o.key}>
-                          {o.point.label}
-                        </option>
-                      ))}
-                    </select>
+                    <CampusPlaceSearchInput
+                      ariaLabel="Destination location"
+                      placeholder="Search Destination (B) — Mingos, Library..."
+                      value={destinationPoint}
+                      options={quickPlaceOptions}
+                      onSelect={(pt) => setDestinationPoint(pt)}
+                      compact
+                    />
                   </div>
                 </div>
               )}

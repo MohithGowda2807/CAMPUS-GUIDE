@@ -1,15 +1,38 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 :root {
-  --rvce-navy: #27447E;
-  --rvce-navy-hover: #1E3666;
-  --rvce-white: #FFFFFF;
-  --rvce-bg: #F5F7FA;
-  --rvce-text: #202938;
-  --rvce-muted: #64748B;
-  --rvce-border: #E2E8F0;
-  --rvce-light-blue: #EDF2FA;
+  --rvce-primary: #8C1D40;
+  --rvce-primary-hover: #6E1431;
+  --rvce-primary-soft: #F9ECEF;
+  --rvce-gold: #C28923;
+  --rvce-gold-soft: #FEF6E4;
+  --rvce-teal: #0F766E;
+  --rvce-bg: #F6F3EE;
+  --rvce-surface: #FFFFFF;
+  --rvce-surface-subtle: #FBF9F6;
+  --rvce-text: #1C1917;
+  --rvce-muted: #57534E;
+  --rvce-border: #E5DFD6;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --rvce-primary: #E0527A;
+  --rvce-primary-hover: #C83E66;
+  --rvce-primary-soft: rgba(224, 82, 122, 0.15);
+  --rvce-gold: #E5B24C;
+  --rvce-gold-soft: rgba(229, 178, 76, 0.14);
+  --rvce-teal: #14B8A6;
+  --rvce-bg: #0D1117;
+  --rvce-surface: #161B26;
+  --rvce-surface-subtle: #1D2432;
+  --rvce-text: #F3F4F6;
+  --rvce-muted: #9CA3AF;
+  --rvce-border: #283142;
+  color-scheme: dark;
 }
 
 @layer base {
@@ -23,6 +46,7 @@
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
     overscroll-behavior-y: none;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
   /* Ensure standard scrollable pages clear the mobile bottom navigation bar */
@@ -37,18 +61,137 @@
   }
 
   *:focus-visible {
-    outline: 2px solid var(--rvce-navy);
+    outline: 2px solid var(--rvce-primary);
     outline-offset: 2px;
   }
+}
+
+/* ============================================================================
+   RVCE HERITAGE PALETTE & COHESIVE DARK THEME OVERRIDES
+   Upgrades legacy dull blue/white classes across all pages into warm RVCE
+   Crimson + Gold in Light Mode and crisp Obsidian + Rose-Crimson in Dark Mode.
+   ============================================================================ */
+.bg-\[\#27447E\] {
+  background-color: var(--rvce-primary) !important;
+}
+.hover\:bg-\[\#1E3666\]:hover,
+.bg-\[\#1E3666\] {
+  background-color: var(--rvce-primary-hover) !important;
+}
+.text-\[\#27447E\],
+.text-\[\#1D3563\] {
+  color: var(--rvce-primary) !important;
+}
+.border-\[\#27447E\] {
+  border-color: var(--rvce-primary) !important;
+}
+.focus\:border-\[\#27447E\]:focus {
+  border-color: var(--rvce-primary) !important;
+}
+.bg-\[\#EDF2FA\],
+.bg-\[\#EDF2FA\]\/65,
+.hover\:bg-\[\#EDF2FA\]:hover {
+  background-color: var(--rvce-primary-soft) !important;
+}
+.bg-\[\#F5F7FA\],
+.hover\:bg-\[\#F5F7FA\]:hover {
+  background-color: var(--rvce-bg) !important;
+}
+.text-\[\#202938\] {
+  color: var(--rvce-text) !important;
+}
+.text-\[\#64748B\],
+.text-\[\#475569\] {
+  color: var(--rvce-muted) !important;
+}
+.border-\[\#E2E8F0\],
+.border-\[\#CBD5E1\],
+.divide-\[\#E2E8F0\] > :not(:last-child),
+.divide-\[\#F1F5F9\] > :not(:last-child) {
+  border-color: var(--rvce-border) !important;
+}
+
+/* Cohesive Dark Mode Surfaces — Prevents patchy Android Force-Dark inversion */
+[data-theme="dark"] .bg-white,
+[data-theme="dark"] .bg-white\/95 {
+  background-color: var(--rvce-surface) !important;
+}
+[data-theme="dark"] .bg-\[\#F8FAFC\],
+[data-theme="dark"] .bg-\[\#F1F5F9\],
+[data-theme="dark"] .bg-slate-50,
+[data-theme="dark"] .bg-slate-100 {
+  background-color: var(--rvce-surface-subtle) !important;
+}
+[data-theme="dark"] .border-slate-200,
+[data-theme="dark"] .border-slate-300,
+[data-theme="dark"] .border-\[\#F1F5F9\] {
+  border-color: var(--rvce-border) !important;
+}
+[data-theme="dark"] .text-slate-900,
+[data-theme="dark"] .text-slate-800,
+[data-theme="dark"] .text-slate-700,
+[data-theme="dark"] .text-\[\#0F172A\] {
+  color: var(--rvce-text) !important;
+}
+[data-theme="dark"] .text-slate-600,
+[data-theme="dark"] .text-slate-500 {
+  color: var(--rvce-muted) !important;
+}
+[data-theme="dark"] input,
+[data-theme="dark"] textarea,
+[data-theme="dark"] select {
+  background-color: var(--rvce-surface-subtle) !important;
+  color: var(--rvce-text) !important;
+  border-color: var(--rvce-border) !important;
+}
+[data-theme="dark"] .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+[data-theme="dark"] .text-emerald-800,
+[data-theme="dark"] .text-emerald-900,
+[data-theme="dark"] .text-emerald-700 {
+  color: #6EE7B7 !important;
+}
+[data-theme="dark"] .border-emerald-200 {
+  border-color: rgba(16, 185, 129, 0.35) !important;
+}
+[data-theme="dark"] .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+}
+[data-theme="dark"] .text-amber-800,
+[data-theme="dark"] .text-amber-900,
+[data-theme="dark"] .text-amber-700 {
+  color: #FCD34D !important;
+}
+[data-theme="dark"] .border-amber-200 {
+  border-color: rgba(245, 158, 11, 0.35) !important;
+}
+[data-theme="dark"] .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+}
+[data-theme="dark"] .text-red-700 {
+  color: #FCA5A5 !important;
+}
+[data-theme="dark"] .bg-blue-50 {
+  background-color: var(--rvce-primary-soft) !important;
 }
 
 /* CRITICAL FOR SMOOTH MOBILE MAP: Let Leaflet own 100% of touch pan & pinch-to-zoom */
 .leaflet-container {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: #E8EEF5;
+  background-color: #EDE8E0;
   touch-action: none !important;
   -webkit-user-select: none;
   user-select: none;
+}
+
+[data-theme="dark"] .leaflet-container {
+  background-color: #111620;
+}
+
+/* Google-Maps-Night-Style Dark Map Tiles (routes, markers, and pins stay vibrant & crisp!) */
+[data-theme="dark"] .leaflet-tile-pane {
+  filter: invert(92%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
 }
 
 .leaflet-control-attribution {
@@ -56,18 +199,18 @@
 }
 
 .rvce-map-tooltip {
-  background-color: #202938 !important;
-  border: none !important;
+  background-color: #1C1917 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
   border-radius: 6px !important;
   color: #FFFFFF !important;
   font-size: 11px !important;
   font-weight: 600 !important;
   padding: 3px 8px !important;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22) !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.32) !important;
 }
 
 .rvce-map-tooltip::before {
-  border-top-color: #202938 !important;
+  border-top-color: #1C1917 !important;
 }
 
 /* Smooth momentum scrolling on mobile sheets & lists */

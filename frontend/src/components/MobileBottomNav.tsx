@@ -3,7 +3,7 @@ import {
   Compass,
   Home,
   Layers,
-  Sparkles,
+  MessageSquareText,
   Users,
 } from 'lucide-react';
 
@@ -16,7 +16,7 @@ export function MobileBottomNav(_props: MobileBottomNavProps) {
     { to: '/', label: 'Home', icon: Home, end: true },
     { to: '/map', label: 'Map', icon: Compass, end: false },
     { to: '/buildings', label: 'Indoors', icon: Layers, end: false },
-    { to: '/guide', label: 'AI Guide', icon: Sparkles, end: false },
+    { to: '/guide', label: 'Assistant', icon: MessageSquareText, end: false },
     { to: '/directory', label: 'Faculty', icon: Users, end: false },
   ];
 

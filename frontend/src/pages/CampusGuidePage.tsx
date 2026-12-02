@@ -48,12 +48,12 @@ interface ChatMessage {
 }
 
 const SAMPLE_QUESTIONS = [
-  'Tell me about RVCE placements and top recruiters',
-  'How do I reach RVCE by Namma Metro or BMTC bus?',
-  'Who is the Principal of RVCE?',
   'How do I walk from Main Gate to Big Mingos food court?',
-  'Tell me about RVCE boys and girls hostels',
-  'What are the 85% attendance and CIE/SEE exam rules?',
+  'How do I reach RVCE by Namma Metro or BMTC bus?',
+  'Where is the Principal\'s office?',
+  'Where are RVCE boys and girls hostels?',
+  'Where is the Central Library and Health Centre?',
+  'Where is Kotak Mahindra Bank / ATM on campus?',
 ];
 
 function renderFormattedText(text: string) {
@@ -102,7 +102,7 @@ export function CampusGuidePage() {
     {
       id: 'welcome',
       role: 'assistant',
-      text: 'Welcome to the **RVCE Campus Guide Assistant**! Ask me about RVCE buildings, walking routes, placements, admissions (KCET/COMEDK), Central Library, hostels, Pattanagere Metro, student clubs, 8th Mile fest, or (with `@rvce.edu.in` login) faculty cabins & indoor floor blueprints.',
+      text: 'Welcome to the **RVCE Campus Assistant**! Ask me about RVCE buildings, walking routes, Pattanagere Metro & bus access, Central Library, hostels, Big Mingos, Health Centre, Kotak ATM, or (with `@rvce.edu.in` sign-in) faculty cabins and indoor floor plans.',
       suggestions: SAMPLE_QUESTIONS,
     },
   ]);
@@ -145,7 +145,7 @@ export function CampusGuidePage() {
         id: `a-${Date.now()}`,
         role: 'assistant',
         text: restrictedHit
-          ? 'Faculty cabin numbers and indoor floor plans are restricted to verified **`@rvce.edu.in`** Google accounts. Sign in with your `@rvce.edu.in` Google account to unlock those details, or ask about outdoor campus routes, placements, admissions, hostels, and facilities!'
+          ? 'Faculty cabin numbers and indoor floor plans are restricted to verified **`@rvce.edu.in`** Google accounts. Sign in with your `@rvce.edu.in` Google account to unlock those details, or ask about outdoor campus routes, buildings, and facilities!'
           : res.answer,
         intent: res.intent,
         confidence: res.confidence,
@@ -199,16 +199,16 @@ export function CampusGuidePage() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg sm:text-xl font-bold text-[#202938]">
-                  RVCE Campus Guide Assistant
+                  RVCE Campus Assistant
                 </h1>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
                   <ShieldCheck className="w-3 h-3" />
-                  Hybrid RAG • rvce.edu.in + Live DB
+                  Campus Navigation &amp; Directory
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
-                Grounded in verified RVCE buildings (28), departments (20), faculty (339),
-                indoor rooms, facilities, and official `rvce.edu.in` institutional knowledge.
+                Answers strictly from verified RVCE buildings (28), departments (20), campus
+                facilities, indoor rooms, and faculty locations.
               </p>
             </div>
           </div>
@@ -397,7 +397,7 @@ export function CampusGuidePage() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about RVCE placements, metro, hostels, admissions, buildings, or routes..."
+              placeholder="Ask about RVCE buildings, walking routes, metro, hostels, or faculty..."
               className="flex-1 px-3.5 py-2.5 text-sm bg-white border border-[#CBD5E1] rounded-md focus:border-[#27447E] outline-none"
             />
             <button
@@ -406,7 +406,7 @@ export function CampusGuidePage() {
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md bg-[#27447E] text-white text-xs sm:text-sm font-semibold hover:bg-[#1E3666] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
             >
               <Send className="w-4 h-4" />
-              Ask Guide
+              Ask
             </button>
           </form>
         </div>

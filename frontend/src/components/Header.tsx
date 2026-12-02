@@ -9,10 +9,13 @@ import {
   LogOut,
   MapPin,
   Menu,
+  Moon,
   ShieldCheck,
+  Sun,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import {
   getConnectionState,
   subscribeConnectionState,
@@ -29,7 +32,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Home', end: true, rvceOnly: false },
   { to: '/map', label: 'Campus Map', end: false, rvceOnly: false },
   { to: '/buildings', label: 'Indoor Floors', end: false, rvceOnly: true },
-  { to: '/guide', label: 'AI Guide', end: false, rvceOnly: false },
+  { to: '/guide', label: 'Assistant', end: false, rvceOnly: false },
   { to: '/directory', label: 'Faculty', end: false, rvceOnly: true },
   { to: '/facilities', label: 'Facilities', end: false, rvceOnly: false },
 ];
@@ -40,6 +43,7 @@ export function Header({ compact = false }: HeaderProps) {
   const [googleModalOpen, setGoogleModalOpen] = useState(false);
   const [connState, setConnState] = useState<ConnectionState>(getConnectionState());
   const { user, ssoUser, hasRvceInternalAccess, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -133,8 +137,23 @@ export function Header({ compact = false }: HeaderProps) {
             ))}
           </nav>
 
-          {/* Google SSO / Staff Portal / Status Controls */}
+          {/* Google SSO / Theme Toggle / Staff Portal Controls */}
           <div className="flex items-center gap-2 shrink-0">
+            {/* Light / Dark Theme Toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-[var(--rvce-border)] bg-[var(--rvce-surface-subtle)] text-[var(--rvce-text)] hover:border-[var(--rvce-primary)] hover:text-[var(--rvce-primary)] transition-colors cursor-pointer"
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-[var(--rvce-primary)]" />
+              )}
+            </button>
+
             {/* Server Connection Badge */}
             <button
               type="button"

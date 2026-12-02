@@ -87,17 +87,7 @@ _DOMAIN_SYNONYM_MAP: dict[str, str] = {
     "train": "pattanagere metro station namma metro transport",
     "bmtc": "bus bmtc transport mysuru road",
     "bus": "bmtc bus transport mysuru road",
-    "tpo": "placement cell placements recruiters package",
-    "job": "placements placement cell recruiters package",
-    "jobs": "placements placement cell recruiters package",
-    "salary": "placements average highest package lpa",
-    "ctc": "placements average highest package lpa",
-    "package": "placements average highest package lpa",
-    "packages": "placements average highest package lpa",
     "fest": "8th mile fest cultural tech",
-    "fees": "admissions kcet comedk courses eligibility",
-    "cutoff": "admissions kcet comedk courses",
-    "join": "admissions kcet comedk eligibility",
     "dorm": "hostel chamundi cauvery diamond jubilee krishna",
     "mess": "hostel cauvery mess vegetarian",
     "sick": "health centre medical clinic doctor ambulance first aid",
@@ -108,12 +98,6 @@ _DOMAIN_SYNONYM_MAP: dict[str, str] = {
     "atm": "kotak mahindra bank atm",
     "bank": "kotak mahindra bank atm",
     "wifi": "wi-fi wifi internet rvce.edu.in email",
-    "attendance": "attendance 85 percent nsar cie see exam",
-    "nsar": "attendance 85 percent nsar exam rules",
-    "nssr": "cie nssr exam rules",
-    "cie": "cie see exam rules attendance",
-    "see": "see cie exam rules attendance",
-    "ragging": "anti ragging policy affidavit helpline",
     "coe": "centre of excellence research cisco toyota",
     "timings": "college hours working hours contact address",
     "phone": "contact phone number email address",
@@ -121,6 +105,9 @@ _DOMAIN_SYNONYM_MAP: dict[str, str] = {
 
 _OFF_TOPIC_PATTERNS = re.compile(
     r"\b("
+    r"placement|placements|package|packages|salary|ctc|lpa|recruiter|recruiters|internship|internships|tpo|"
+    r"fee|fees|tuition|admission|admissions|kcet|comedk|pgcet|cutoff|cutoffs|management\s+quota|seat\s+matrix|"
+    r"attendance|nsar|nssr|cie|see|exam|exams|examination|backlog|backlogs|cgpa|sgpa|scholarship|scholarships|ssp|nsp|"
     r"joke|jokes|poem|poetry|story|stories|song|songs|lyrics|movie|movies|bollywood|hollywood|"
     r"actor|actress|singer|netflix|anime|manga|ipl|world\s*cup|fifa|nba|premier\s*league|"
     r"virat\s*kohli|dhoni|rohit\s*sharma|messi|ronaldo|elon\s*musk|taylor\s*swift|trump|biden|modi|"
@@ -162,25 +149,20 @@ _CAMPUS_INTENT_KEYWORDS = {
     "washroom", "lift", "elevator", "ramp", "wheelchair", "accessible", "hod", "dean",
     "principal", "subramanya", "professor", "prof", "dr", "faculty", "staff", "teacher",
     "counselor", "counselling", "route", "walk", "navigate", "direction", "directions",
-    "distance", "placement", "placements", "recruiters", "package", "lpa", "internship",
-    "admission", "admissions", "kcet", "comedk", "pgcet", "management", "scholarship",
-    "scholarships", "ssp", "nsp", "attendance", "nsar", "nssr", "cie", "see", "exam",
-    "club", "clubs", "ashwa", "chimera", "antariksh", "helios", "8th", "mile", "fest",
-    "sports", "gym", "cricket", "football", "basketball", "ragging", "antiragging",
-    "wifi", "contact", "address", "phone", "timings", "naac", "nba", "nirf", "autonomous",
-    "vtu", "coe", "excellence", "research", "kannada",
+    "distance", "club", "clubs", "ashwa", "chimera", "antariksh", "helios", "8th", "mile",
+    "fest", "sports", "gym", "cricket", "football", "basketball",
+    "wifi", "contact", "address", "phone", "timings", "coe", "excellence", "research", "kannada",
     "eee", "cse", "ece", "me", "ise", "aiml", "bt", "ch", "cv", "iem", "ase", "ete", "mca", "admin",
 }
 
 DEFAULT_SAFE_FALLBACK_ANSWER = (
-    "I am the official **RVCE Campus Guide & Navigation Assistant**. That question appears to be "
-    "outside R. V. College of Engineering (RVCE) campus services, or did not match a verified "
-    "RVCE building, department, faculty member, or institutional record.\n\n"
+    "I am the **RVCE Campus Assistant** focused strictly on campus navigation, locations, and directory lookup. "
+    "I do not answer questions about placements, fees, admissions, attendance, exams, or topics outside the RVCE campus.\n\n"
     "You can ask me about:\n"
-    "• **Campus Navigation & Routes** — *\"How do I walk from Main Gate to Big Mingos?\"* or *\"How to reach RVCE by Metro?\"*\n"
-    "• **Buildings, Labs & Faculty** — *\"Where is the CSE department?\"* or *\"Who sits in EEE-104?\"*\n"
-    "• **Admissions, Placements & Academics** — *\"Tell me about RVCE placements\"*, *\"KCET/COMEDK admissions\"*, or *\"85% attendance & CIE/SEE rules\"*\n"
-    "• **Campus Life & Facilities** — *\"Boys & girls hostels\"*, *\"Central Library\"*, *\"Student clubs & 8th Mile\"*, or *\"Health Centre & ATM\"*"
+    "• **Walking Routes & Transit** — *\"How do I walk from Main Gate to Big Mingos?\"* or *\"How to reach RVCE by Metro?\"*\n"
+    "• **Buildings, Departments & Labs** — *\"Where is the CSE department?\"* or *\"Where is the Principal's office?\"*\n"
+    "• **Faculty Cabins & Indoor Rooms** — *\"Who sits in EEE-104?\"* (requires `@rvce.edu.in` sign-in)\n"
+    "• **Campus Facilities** — *\"Central Library\"*, *\"Boys & girls hostels\"*, *\"Health Centre\"*, or *\"Kotak ATM\"*"
 )
 
 
@@ -849,18 +831,18 @@ async def answer_campus_query(
         return _build_response(
             query=q_raw,
             answer=(
-                "Hello! I am the **RVCE Campus Guide & Hybrid RAG Assistant**. Ask me about any RVCE building, "
-                "department, walking route, placements, admissions (KCET/COMEDK), Central Library, hostels, "
-                "Pattanagere Metro connectivity, clubs & 8th Mile fest, or (with `@rvce.edu.in` login) faculty cabins & indoor floor blueprints."
+                "Hello! I am the **RVCE Campus Assistant**. Ask me where any building, department, "
+                "campus facility (Central Library, Big Mingos, Hostels, Health Centre, Kotak ATM), "
+                "Pattanagere Metro exit, or (with `@rvce.edu.in` login) faculty cabin and indoor lab is located."
             ),
             intent="GREETING",
             confidence="HIGH",
             cards=[],
             suggestions=[
                 "How do I walk from Main Gate to Big Mingos?",
-                "Tell me about RVCE placements and top recruiters",
                 "How do I reach RVCE by Namma Metro?",
-                "Who is the Principal of RVCE?",
+                "Where is the Principal's office?",
+                "Where are the boys and girls hostels?",
             ],
             context_topic="",
             t0=t0,
@@ -873,9 +855,9 @@ async def answer_campus_query(
             confidence="LOW",
             cards=[],
             suggestions=[
-                "Tell me about RVCE placements",
                 "How do I reach RVCE by Metro?",
-                "Where is the CSE department?",
+                "Where is Big Mingos Food Court?",
+                "Where is the Central Library?",
             ],
             context_topic="",
             t0=t0,
@@ -1160,8 +1142,8 @@ async def answer_campus_query(
             confidence="LOW",
             cards=[],
             suggestions=[
-                "Tell me about RVCE placements",
                 "How do I reach RVCE by Metro?",
+                "Where is Big Mingos Food Court?",
                 "Where is the CSE department?",
             ],
             context_topic="",
@@ -1393,8 +1375,8 @@ async def answer_campus_query(
                 )
             suggestions = [
                 f"How do I walk from Main Gate to {b['building_name']}?",
-                "Tell me about RVCE placements",
-                "Tell me about RVCE Centres of Excellence",
+                "Where is Big Mingos Food Court?",
+                "Where is the Central Library?",
             ]
 
     return _build_response(

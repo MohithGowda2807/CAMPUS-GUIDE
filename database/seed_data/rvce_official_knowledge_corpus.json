@@ -1,8 +1,8 @@
 [
   {
-    "doc_id": "RVCE_OVERVIEW_HISTORY",
-    "title": "About RV College of Engineering (RVCE) & RSST Heritage",
-    "category": "INSTITUTION",
+    "doc_id": "RVCE_OVERVIEW_CAMPUS",
+    "title": "About RV College of Engineering (RVCE) Campus",
+    "category": "CAMPUS",
     "keywords": [
       "about rvce",
       "rv college of engineering",
@@ -14,27 +14,23 @@
       "autonomous",
       "vtu",
       "naac",
-      "nba",
-      "nirf",
-      "ranking",
-      "accreditation",
-      "overview",
+      "campus overview",
       "campus area"
     ],
-    "aliases": ["rvce overview", "about college", "college history", "naac grade", "nirf rank", "autonomous status"],
-    "summary": "Established in 1963 by Rashtreeya Sikshana Samithi Trust (RSST), RV College of Engineering (RVCE) on Mysuru Road, Bengaluru is a premier autonomous engineering institution affiliated with VTU and accredited NAAC A+.",
-    "content": "**RV College of Engineering (RVCE)** was established in **1963** by the **Rashtreeya Sikshana Samithi Trust (RSST)** on Mysuru Road, Bengaluru. It is one of India's earliest and most respected self-financing engineering institutions.\n\n• **Affiliation & Autonomy:** Affiliated to Visvesvaraya Technological University (VTU), Belagavi, approved by AICTE, and granted **Autonomous status in 2008**, enabling Outcome-Based Education (OBE) and industry-aligned curricula.\n• **Accreditations:** Accredited with **NAAC 'A+' Grade** and multiple **NBA-accredited** UG/PG engineering programmes.\n• **National Standing:** Consistently ranked among India's top engineering institutions in **NIRF** rankings.",
+    "aliases": ["rvce overview", "about campus", "about rvce", "college history"],
+    "summary": "Established in 1963 by Rashtreeya Sikshana Samithi Trust (RSST), RV College of Engineering (RVCE) is a premier autonomous engineering campus on Mysuru Road, Bengaluru.",
+    "content": "**RV College of Engineering (RVCE)** was established in **1963** by the **Rashtreeya Sikshana Samithi Trust (RSST)** on Mysuru Road, Bengaluru.\n\n• **Campus Layout:** Houses 20+ academic departments, specialized laboratories, Central Library, Administrative Block, Auditorium, Big Mingos Food Court, Kotak Mahindra Bank/ATM, Health Centre, Sports Grounds, and on-campus hostels.\n• **Navigation Tip:** Use the **Campus Map** tab for live walking or driving routes between any two blocks, and sign in with `@rvce.edu.in` to view indoor floor maps and faculty cabins.",
     "source_url": "https://rvce.edu.in/about-us",
     "related_building_codes": ["ADMIN"],
     "follow_ups": [
-      "Who is the Principal of RVCE?",
-      "Tell me about RVCE placements",
-      "What courses and admissions are offered at RVCE?"
+      "Where is the Principal's office?",
+      "How do I reach RVCE by Namma Metro?",
+      "Where is Big Mingos Food Court?"
     ]
   },
   {
-    "doc_id": "RVCE_PRINCIPAL_LEADERSHIP",
-    "title": "Principal & Institutional Leadership — Dr. K. N. Subramanya",
+    "doc_id": "RVCE_PRINCIPAL_OFFICE",
+    "title": "Principal's Office & Administrative Block — Dr. K. N. Subramanya",
     "category": "LEADERSHIP",
     "keywords": [
       "principal",
@@ -43,27 +39,25 @@
       "dr k n subramanya",
       "subramanya",
       "subramania",
-      "leadership",
-      "administration",
-      "dean",
-      "vice principal",
       "principal office",
-      "rsst"
+      "principal cabin",
+      "administration",
+      "admin block"
     ],
-    "aliases": ["who is principal", "rvce principal", "dr subramanya", "principal cabin", "principal office"],
-    "summary": "Dr. K. N. Subramanya is the Principal of RV College of Engineering (RVCE), Professor in Industrial Engineering & Management, and a member of UGC/AICTE/VTU/NAAC/NBA expert panels.",
-    "content": "The Principal of RV College of Engineering is **Dr. K. N. Subramanya**, Professor in the Department of Industrial Engineering and Management.\n\n• **Qualifications:** B.E. (Industrial & Production Engineering), M.Tech (Industrial Management), MBA (HR), and Ph.D. in Supply Chain Management.\n• **Policy & Research Leadership:** Serves on expert panels for UGC, AICTE, NBA, NAAC, and the VTU Academic Senate, spearheading RVCE's industry-backed Centres of Excellence and interdisciplinary research.\n• **Office Location:** Principal's Office is located in the **Administrative Block (ADMIN)** near the RVCE Main Entrance.\n• **Official Contact:** `principal@rvce.edu.in` | `+91-080-68188111 / 68188112`.",
+    "aliases": ["who is principal", "rvce principal", "dr subramanya", "principal office", "principal cabin"],
+    "summary": "Dr. K. N. Subramanya is the Principal of RVCE. The Principal's Office is located in the Administrative Block (ADMIN) near the RVCE Main Entrance Gate.",
+    "content": "The Principal of RV College of Engineering is **Dr. K. N. Subramanya**.\n\n• **Office Location:** **Principal's Office**, inside the **Administrative Block (ADMIN)** directly ahead from the RVCE Main Mysuru Road Entrance Gate.\n• **Official Contact:** `principal@rvce.edu.in` | `+91-080-68188111 / 68188112`.",
     "source_url": "https://rvce.edu.in/principal",
     "related_building_codes": ["ADMIN"],
     "follow_ups": [
       "How do I walk from Main Gate to Administrative Block?",
-      "What is RVCE's contact phone number and address?",
-      "Tell me about RVCE Centres of Excellence"
+      "What is RVCE's campus address and timings?",
+      "Where is the Central Library?"
     ]
   },
   {
     "doc_id": "RVCE_CONTACT_ADDRESS",
-    "title": "RVCE Campus Address, Phone Numbers & Contact Details",
+    "title": "RVCE Campus Address, Contact & Working Hours",
     "category": "CONTACT",
     "keywords": [
       "contact",
@@ -71,27 +65,25 @@
       "phone",
       "telephone",
       "email",
-      "helpline",
       "pincode",
       "560059",
       "mysuru road",
       "mysore road",
-      "location",
       "where is rvce",
-      "website",
       "timings",
       "college hours",
-      "working hours"
+      "working hours",
+      "campus hours"
     ],
-    "aliases": ["rvce address", "college phone number", "rvce email", "college timings", "campus hours"],
-    "summary": "RV College of Engineering is located at RV Vidyanikethan Post, Mysuru Road, Bengaluru – 560059. Phone: +91-080-68188111 / 68188112, Email: principal@rvce.edu.in.",
-    "content": "**Official Address:** RV College of Engineering, RV Vidyanikethan Post, Mysuru Road, Bengaluru – 560 059, Karnataka, India.\n\n• **Phone:** `+91-080-68188111` / `+91-080-68188112`\n• **Email:** `principal@rvce.edu.in`\n• **Official Website:** `https://rvce.edu.in`\n• **Standard Academic Timings:** Classes generally run **Monday to Friday (9:00 AM – 4:30 PM)** and **Saturday (9:00 AM – 1:30 PM)**; Administrative offices typically operate **9:00 AM – 5:00 PM** on working days.",
+    "aliases": ["rvce address", "college phone number", "campus timings", "college hours"],
+    "summary": "RV College of Engineering is at RV Vidyanikethan Post, Mysuru Road, Bengaluru – 560059. Phone: +91-080-68188111 / 68188112.",
+    "content": "**Campus Address:** RV College of Engineering, RV Vidyanikethan Post, Mysuru Road, Bengaluru – 560 059, Karnataka, India.\n\n• **Phone:** `+91-080-68188111` / `+91-080-68188112`\n• **Email:** `principal@rvce.edu.in`\n• **Campus Working Hours:** Academic blocks typically operate **Mon–Fri (9:00 AM – 4:30 PM)** and **Sat (9:00 AM – 1:30 PM)**; Administrative offices run **9:00 AM – 5:00 PM** on working days.",
     "source_url": "https://rvce.edu.in/contact-us",
     "related_building_codes": ["ADMIN"],
     "follow_ups": [
-      "How do I reach RVCE by Metro or BMTC bus?",
+      "How do I reach RVCE by Namma Metro or BMTC bus?",
       "Where is the Administrative Block?",
-      "How do I apply for admissions at RVCE?"
+      "Where is Big Mingos Food Court?"
     ]
   },
   {
@@ -112,125 +104,46 @@
       "challaghatta",
       "mysuru road",
       "gate",
-      "parking",
-      "auto",
-      "travel"
+      "parking"
     ],
     "aliases": ["nearest metro station", "pattanagere metro", "how to reach rvce", "bus stop near rvce"],
-    "summary": "Pattanagere Metro Station on the Namma Metro Purple Line is right outside RVCE (Gate A gives direct pedestrian access). BMTC buses (222, 224, 226, 227, 231 series) stop at RV College bus stop.",
-    "content": "RVCE has direct metro and bus connectivity on Mysuru Road:\n\n• **Nearest Metro Station:** **Pattanagere Metro Station** on the **Namma Metro Purple Line** (East-West corridor towards Challaghatta / Whitefield). **Gate A** opens right next to the RVCE Main Entrance.\n• **Metro Hours:** Approximately **5:00 AM to 11:00 PM** daily, with trains every **8–10 minutes**.\n• **BMTC Bus Connectivity:** Alight at **RV College / CS-RV College** bus stop (2-minute walk to Main Gate). Frequent routes include **222-N, 224, 226, 227, and 231 series** from Majestic, KR Market, and Kengeri.",
+    "summary": "Pattanagere Metro Station (Namma Metro Purple Line, Gate A) is right outside RVCE Main Entrance. BMTC buses (222, 224, 226, 227, 231 series) stop at RV College bus stop.",
+    "content": "RVCE has direct metro and bus access right on Mysuru Road:\n\n• **Nearest Metro Station:** **Pattanagere Metro Station** on the **Namma Metro Purple Line**. Exit through **Gate A** for direct pedestrian access to the RVCE Main Entrance.\n• **Metro Hours:** ~**5:00 AM to 11:00 PM** daily (trains every 8–10 minutes).\n• **BMTC Bus Stop:** Alight at **RV College / CS-RV College** (2-minute walk to Main Gate). Frequent routes include **222-N, 224, 226, 227, and 231 series**.",
     "source_url": "https://rvce.edu.in/contact-us",
     "related_building_codes": ["ADMIN"],
     "follow_ups": [
       "How do I walk from Main Gate to CSE Block?",
       "Where is Big Mingos Food Court?",
-      "What are RVCE campus timings?"
-    ]
-  },
-  {
-    "doc_id": "RVCE_ADMISSIONS_COURSES",
-    "title": "Admissions, Eligibility & Courses Offered (B.E., M.Tech, MCA)",
-    "category": "ADMISSIONS",
-    "keywords": [
-      "admission",
-      "admissions",
-      "kcet",
-      "comedk",
-      "management quota",
-      "pgcet",
-      "gate",
-      "courses",
-      "branches",
-      "be",
-      "btech",
-      "mtech",
-      "mca",
-      "eligibility",
-      "cutoff",
-      "seat",
-      "jee",
-      "how to join",
-      "apply",
-      "fee",
-      "fees"
-    ],
-    "aliases": ["rvce admissions", "how to get admission", "kcet comedk", "branches in rvce", "ug pg courses"],
-    "summary": "RVCE offers B.E. (15+ branches), M.Tech (12+ specializations), and MCA. UG admissions happen via KCET (KEA), COMEDK UGET, and RSST Management Quota (JEE Main is not used).",
-    "content": "RVCE offers Undergraduate (**B.E.**) and Postgraduate (**M.Tech, MCA**) programmes:\n\n• **B.E. Branches:** CSE, AI & ML, CSE (Data Science), CSE (Cyber Security), ISE, ECE, EEE, EIE, ETE, Mechanical, Civil, Aerospace, Biotechnology, Chemical, and Industrial Engineering & Management.\n• **B.E. Eligibility:** 10+2 / 2nd PUC with Physics & Mathematics compulsory plus Chemistry/Bio/CS/Electronics (min. 45% aggregate; relaxation for reserved Karnataka categories).\n• **Admission Pathways:**\n  1. **KCET (KEA):** For Karnataka-domiciled candidates.\n  2. **COMEDK UGET:** Open nationwide to students across India.\n  3. **Management Quota:** Handled directly via RSST / RVCE Admissions (note: **JEE Main is not accepted** for direct seat allotment).\n• **PG Admissions (M.Tech & MCA):** Through **GATE** / **Karnataka PGCET** and Management Quota. Visit `rvce.edu.in/admission` for official seat matrix and fee circulars.",
-    "source_url": "https://rvce.edu.in/admission",
-    "related_building_codes": ["ADMIN"],
-    "follow_ups": [
-      "Tell me about RVCE placements and packages",
-      "What scholarships are available at RVCE?",
-      "Tell me about RVCE boys and girls hostels"
-    ]
-  },
-  {
-    "doc_id": "RVCE_PLACEMENTS_STATS",
-    "title": "Placements, Packages & Top Recruiters at RVCE",
-    "category": "PLACEMENTS",
-    "keywords": [
-      "placement",
-      "placements",
-      "package",
-      "salary",
-      "ctc",
-      "lpa",
-      "highest package",
-      "average package",
-      "recruiters",
-      "companies",
-      "internship",
-      "internships",
-      "job",
-      "jobs",
-      "career",
-      "training and placement",
-      "tpo",
-      "placement cell"
-    ],
-    "aliases": ["rvce placements", "placement statistics", "top recruiters", "average salary", "placement office"],
-    "summary": "RVCE achieves 90–95%+ placements with 190–220+ recruiters annually. B.E. average packages reach ~₹16.8 LPA (CSE ~₹19.7 LPA, ECE ~₹16.5 LPA) and highest offers reach ₹67+ LPA.",
-    "content": "The **RVCE Training & Placement Cell** is among the strongest in India, attracting **190–220+ leading companies** annually with **90%–95%+ placement rates** for eligible students:\n\n• **B.E. Highlights:** Overall average around **₹16.8 LPA**; highest offers reaching **₹67 LPA** (with historic peak offers higher in select cycles).\n• **Branch Trends:** CSE/ISE averages around **₹19.7 LPA**, Emerging Tech (AI&ML/DS/Cyber) around **₹17.3 LPA**, ECE around **₹16.5 LPA**, and Core branches (ME/CV/AE/IEM) around **₹7–9.5 LPA** (top core offers up to ₹17–18+ LPA).\n• **PG Highlights:** M.Tech average ~**₹12.7 LPA** (up to ₹39 LPA); MCA average ~**₹8.8 LPA** (up to ₹25 LPA).\n• **Top Recruiters:** Microsoft, Google, Amazon, Goldman Sachs, Morgan Stanley, Cisco, PayPal, Qualcomm, Intel, Airbus, Walmart, Flipkart, Deloitte, GE Healthcare, Micron, and Reliance Industries.",
-    "source_url": "https://rvce.edu.in/placement-statistics",
-    "related_building_codes": ["PLAC", "ADMIN"],
-    "follow_ups": [
-      "How do I walk from Main Gate to Placement Cell?",
-      "Tell me about RVCE Centres of Excellence",
-      "What clubs and coding teams are at RVCE?"
+      "Where is visitor parking on campus?"
     ]
   },
   {
     "doc_id": "RVCE_LIBRARY_INFO",
     "title": "Central Library & Information Centre",
-    "category": "ACADEMICS",
+    "category": "FACILITY",
     "keywords": [
       "library",
       "central library",
       "books",
       "digital library",
       "journals",
-      "ieee",
       "reading room",
       "study hall",
-      "e-books",
-      "library timings",
-      "borrow book",
-      "library card"
+      "library timings"
     ],
     "aliases": ["rvce library", "library hours", "reading hall", "information centre"],
-    "summary": "Established in 1963, the RVCE Central Library houses 1.96+ lakh volumes, 61,800+ titles, IEEE/Springer/Elsevier e-journals, and quiet reading halls with campus-wide digital access.",
-    "content": "The **RVCE Library & Information Centre** (established 1963) is the academic and research heart of the campus:\n\n• **Collection:** Over **1.96 lakh volumes**, **61,800+ titles**, national/international print journals, conference proceedings, and thousands of e-books & e-journals (IEEE, Springer, ScienceDirect, etc.) accessible on campus and via remote institutional access.\n• **Facilities:** Reference section, quiet reading halls, digital library workstations, reprography, and departmental libraries.\n• **Access:** Open across working days (typically **8:30 AM – 8:00 PM** on weekdays and extended hours during exam periods; check noticeboards for holiday hours).",
+    "summary": "The RVCE Central Library houses 1.96+ lakh volumes, quiet reading halls, reference sections, and digital workstations inside the campus.",
+    "content": "The **RVCE Central Library & Information Centre** is located centrally on campus:\n\n• **Spaces:** Reference section, quiet reading halls, digital library workstations, reprography, and periodical archives (1.96+ lakh volumes).\n• **Typical Hours:** Open on working days (generally **8:30 AM – 8:00 PM** on weekdays; check library noticeboards for weekend/holiday schedules).",
     "source_url": "https://rvce.edu.in/library",
     "related_building_codes": ["LIB"],
     "follow_ups": [
       "How do I walk from Main Gate to Central Library?",
-      "What are the CIE and SEE exam rules at RVCE?",
-      "Where is the nearest canteen to the Library?"
+      "Where is Big Mingos Food Court?",
+      "Where is Kotak Mahindra ATM?"
     ]
   },
   {
-    "doc_id": "RVCE_HOSTELS_MESS",
+    "doc_id": "RVCE_HOSTELS_LOCATIONS",
     "title": "RVCE Boys & Girls Hostels (Chamundi, Cauvery, MV, DJ, Krishna)",
     "category": "HOSTELS",
     "keywords": [
@@ -247,63 +160,22 @@
       "dj hostel",
       "krishna garden",
       "mess",
-      "accommodation",
-      "warden",
-      "dorm",
-      "stay"
+      "warden"
     ],
-    "aliases": ["rvce hostel", "hostel mess", "boys accommodation", "girls accommodation"],
-    "summary": "Boys hostels: Chamundi & Cauvery Annex (1st yr), Cauvery (2nd/3rd yr + main veg mess), Sir M. Visveswaraya (final yr/PG). Girls hostels: Diamond Jubilee (on-campus) & Krishna Garden (nearby).",
-    "content": "RVCE provides dedicated residential hostels with vegetarian mess facilities and 24/7 warden supervision:\n\n• **Boys Hostels (On-Campus):**\n  - **Chamundi Block & Cauvery Annex:** First-year UG students.\n  - **Cauvery Block:** 2nd & 3rd-year UG students; also houses the central vegetarian mess serving North & South Indian meals.\n  - **Sir M. Visveswaraya (MV) Block:** Final-year UG and PG students.\n• **Girls Hostels:**\n  - **Diamond Jubilee (DJ) Block:** Located directly inside the Mysuru Road main campus.\n  - **Krishna Garden Hostel:** Located nearby in Pattanagere / RV Garden layout for senior UG & PG students.\n• **Hostel Rules:** Strict anti-ragging enforcement; high-power appliances (kettles, irons, immersion coils) are prohibited.",
+    "aliases": ["rvce hostel", "hostel mess", "boys hostel", "girls hostel"],
+    "summary": "On-campus Boys hostels: Chamundi, Cauvery & Cauvery Annex (with central veg mess), Sir M. Visveswaraya. Girls hostels: Diamond Jubilee (on-campus) & Krishna Garden (nearby).",
+    "content": "Campus hostel blocks and residential locations:\n\n• **Boys Hostels (On-Campus):** **Chamundi Block** & **Cauvery Annex** (1st year), **Cauvery Block** (2nd/3rd year + central vegetarian mess), and **Sir M. Visveswaraya (MV) Block** (final year & PG).\n• **Girls Hostels:** **Diamond Jubilee (DJ) Block** (inside the main Mysuru Road campus) and **Krishna Garden Hostel** (nearby in Pattanagere / RV Garden layout).",
     "source_url": "https://rvce.edu.in/hostel",
     "related_building_codes": ["HOSTEL", "CAUV"],
     "follow_ups": [
       "Where is Big Mingos Food Court?",
-      "What sports and gym facilities are on campus?",
-      "Tell me about RVCE anti-ragging policy"
-    ]
-  },
-  {
-    "doc_id": "RVCE_EXAMS_ATTENDANCE",
-    "title": "Academic Regulations: Attendance (85%), CIE & SEE Exam Rules",
-    "category": "ACADEMICS",
-    "keywords": [
-      "attendance",
-      "85%",
-      "85 percent",
-      "nsar",
-      "nssr",
-      "cie",
-      "see",
-      "exam",
-      "exams",
-      "examination",
-      "rules",
-      "regulations",
-      "grade",
-      "cgpa",
-      "sgpa",
-      "i grade",
-      "backlog",
-      "makeup",
-      "fast track",
-      "controller of examinations",
-      "coe"
-    ],
-    "aliases": ["attendance policy", "exam rules", "cie and see", "what is nsar", "what is nssr"],
-    "summary": "RVCE enforces an 85% attendance benchmark (below threshold = NSAR) and minimum CIE internal marks (below threshold = NSSR) to qualify for Semester End Examinations (SEE).",
-    "content": "Under RVCE's Autonomous Academic Regulations:\n\n• **Attendance Requirement:** Students are expected to maintain **85% attendance** in each course. Falling short leads to **NSAR (Not Satisfied Attendance Requirement)**, making the student ineligible for the SEE in that course.\n• **CIE (Continuous Internal Evaluation):** Comprises quizzes, internal tests, labs, and experiential learning (EL). Failing minimum CIE marks results in **NSSR (Not Satisfied Sessional Requirement)**.\n• **SEE (Semester End Examination):** Conducted at semester end. Students with valid attendance and CIE who miss SEE due to documented medical/family emergencies may be awarded a transitional **'I' Grade** with approval from the Controller of Examinations.",
-    "source_url": "https://rvce.edu.in/examination",
-    "related_building_codes": ["ADMIN"],
-    "follow_ups": [
-      "Where is the Administrative Block?",
-      "What scholarships are offered at RVCE?",
-      "Tell me about RVCE Central Library"
+      "Where are the Sports Grounds and Gym?",
+      "Where is the Health Centre on campus?"
     ]
   },
   {
     "doc_id": "RVCE_CLUBS_TEAMS",
-    "title": "Student Clubs, Technical Teams & Co-Curricular Activities",
+    "title": "Campus Student Clubs, Technical Teams & 8th Mile Venues",
     "category": "CAMPUS_LIFE",
     "keywords": [
       "club",
@@ -317,63 +189,28 @@
       "antariksh",
       "team antariksh",
       "helios",
-      "solar car",
       "coding club",
       "ieee",
-      "ieee rvce",
-      "e-cell",
-      "ecell",
-      "nss",
-      "ncc",
-      "rotaract",
-      "robotics",
-      "hackathon",
-      "extra curricular",
-      "formula student"
-    ],
-    "aliases": ["rvce clubs", "technical teams", "student clubs", "coding club", "formula racing"],
-    "summary": "RVCE has 30+ active student clubs and world-class technical teams including Ashwa Racing, Team Chimera (EV Formula), Team Antariksh (Space/Rocketry), Team Helios (eBAJA), Coding Club, and IEEE RVCE.",
-    "content": "RVCE is famous for its **30+ student-led technical, cultural, and social clubs**:\n\n• **Ashwa Racing (est. 2003):** India's pioneering Formula Student team designing combustion, hybrid, electric race cars, and hyperloop prototypes for international competitions (FS Germany, Italy, Australasia, Formula Bharat).\n• **Team Chimera (est. 2006):** Electric Formula Student racing team focused on precision EV manufacturing and Formula Bharat.\n• **Team Antariksh:** Space technology & aerospace engineering team building sounding rockets and space hardware.\n• **Team Helios Racing:** Off-road ATV & eBAJA electric all-terrain vehicle team.\n• **Coding Club & IEEE RVCE:** Competitive programming, hackathons, open-source workshops, and technical conferences.\n• **Social & Cultural:** NSS, NCC, Rotaract, music, dance, theatre, debate, and photography clubs.",
-    "source_url": "https://rvce.edu.in/clubs",
-    "related_building_codes": ["ME", "ADMIN"],
-    "follow_ups": [
-      "Tell me about 8th Mile fest at RVCE",
-      "What sports and gym facilities are on campus?",
-      "Tell me about RVCE Centres of Excellence"
-    ]
-  },
-  {
-    "doc_id": "RVCE_8TH_MILE_FEST",
-    "title": "8th Mile — RVCE's Flagship Annual Techno-Cultural Fest",
-    "category": "CAMPUS_LIFE",
-    "keywords": [
       "8th mile",
       "eighth mile",
       "fest",
-      "festival",
-      "cultural fest",
-      "tech fest",
-      "concert",
-      "pro night",
-      "pronite",
-      "events",
-      "college fest"
+      "auditorium"
     ],
-    "aliases": ["rvce fest", "8th mile fest", "annual fest"],
-    "summary": "8th Mile is RVCE's nationally recognized flagship annual techno-cultural festival featuring pro-nights, live concerts, dance, literary battles, coding hackathons, and robotics showcases.",
-    "content": "**8th Mile** (named after RVCE's historic 8th Mile, Mysuru Road landmark) is RVCE's flagship **annual techno-cultural fest**:\n\n• **Highlights:** Multi-day inter-collegiate celebration hosting thousands of students from across India.\n• **Events:** Live celebrity pro-nights & music concerts, battle of bands, dance & theatre competitions, fashion shows, coding hackathons, gaming tournaments, and technical exhibitions.",
-    "source_url": "https://rvce.edu.in",
-    "related_building_codes": ["AUDI", "SPORTS"],
+    "aliases": ["rvce clubs", "technical teams", "8th mile fest", "student clubs"],
+    "summary": "RVCE hosts 30+ student clubs and technical workshops (Ashwa Racing, Team Chimera, Team Antariksh, Team Helios, Coding Club, IEEE RVCE) plus the annual 8th Mile fest.",
+    "content": "RVCE features **30+ active student clubs and technical teams** operating across department workshops and campus venues:\n\n• **Technical Teams:** **Ashwa Racing** (Formula Student), **Team Chimera** (EV Formula), **Team Antariksh** (Space/Rocketry), **Team Helios** (eBAJA ATV), **Coding Club**, and **IEEE RVCE**.\n• **8th Mile Fest:** RVCE's flagship annual techno-cultural fest hosted across the **Campus Auditorium** and **Sports Grounds**.",
+    "source_url": "https://rvce.edu.in/clubs",
+    "related_building_codes": ["ME", "AUDI"],
     "follow_ups": [
-      "What student clubs and technical teams are at RVCE?",
-      "What sports facilities does RVCE have?",
-      "Where is the RVCE Auditorium?"
+      "Where are the Sports Grounds and Gym?",
+      "Where is the Mechanical Engineering block?",
+      "Where is Big Mingos Food Court?"
     ]
   },
   {
     "doc_id": "RVCE_SPORTS_GYM",
     "title": "Sports Grounds, Indoor Courts & Campus Gymnasium",
-    "category": "CAMPUS_LIFE",
+    "category": "FACILITY",
     "keywords": [
       "sports",
       "gym",
@@ -386,58 +223,24 @@
       "badminton",
       "tennis",
       "table tennis",
-      "athletics",
       "ground",
-      "playground",
-      "indoor stadium"
+      "playground"
     ],
     "aliases": ["sports facilities", "campus gym", "cricket ground", "basketball court"],
-    "summary": "RVCE offers cricket & football grounds, athletics track, basketball/volleyball/tennis courts, indoor badminton/table tennis/chess facilities, and a modern campus gymnasium with trainers.",
-    "content": "RVCE maintains comprehensive **Department of Physical Education & Sports** facilities:\n\n• **Outdoor Facilities:** Cricket & football grounds, athletics track, basketball courts, volleyball courts, and tennis courts.\n• **Indoor Facilities:** Badminton courts, table tennis, chess, and carrom spaces.\n• **Campus Gymnasium:** Well-equipped fitness centre with cardio machines, free weights, and trained instructors for students and staff.",
+    "summary": "RVCE has outdoor cricket, football, basketball, volleyball, and tennis grounds, indoor badminton/table tennis courts, and a campus gymnasium.",
+    "content": "Campus **Sports & Fitness** locations:\n\n• **Outdoor Grounds:** Cricket & football ground, athletics track, basketball, volleyball, and tennis courts.\n• **Indoor & Gym:** Indoor badminton, table tennis, chess/carrom areas, and the on-campus **Gymnasium** with cardio & free-weight equipment.",
     "source_url": "https://rvce.edu.in/sports",
     "related_building_codes": ["SPORTS"],
     "follow_ups": [
       "How do I walk from Main Gate to Sports Ground?",
-      "Tell me about RVCE clubs and 8th Mile fest",
-      "Where is the Medical & First-Aid Health Centre?"
-    ]
-  },
-  {
-    "doc_id": "RVCE_SCHOLARSHIPS",
-    "title": "Scholarships & Financial Aid at RVCE",
-    "category": "STUDENT_SERVICES",
-    "keywords": [
-      "scholarship",
-      "scholarships",
-      "financial aid",
-      "ssp",
-      "nsp",
-      "pragathi",
-      "saksham",
-      "swanath",
-      "jindal",
-      "infosys",
-      "loan",
-      "education loan",
-      "vidyalaxmi",
-      "fee concession",
-      "sc st obc"
-    ],
-    "aliases": ["rvce scholarships", "student financial aid", "ssp scholarship"],
-    "summary": "RVCE supports Karnataka SSP, National NSP, AICTE (Pragathi, Saksham, Swanath), Sitaram Jindal, Infosys Foundation (Neralu), alumni grants, and PM-Vidyalaxmi education loans.",
-    "content": "Eligible RVCE students can apply for multiple government, corporate, and alumni scholarships:\n\n• **Government Portals (SSP & NSP):** SC/ST, OBC/BCM Post-Matric scholarships, KMDC minority loans, and **AICTE schemes** (Pragathi for girl students, Saksham for differently-abled students, Swanath).\n• **Private & Foundation Grants:** Sitaram Jindal Foundation, Infosys Foundation (Neralu), Swami Dayananda Foundation, and RVCE Alumni scholarships.\n• **Education Loans:** Facilitated through the **PM-Vidyalaxmi** portal and the on-campus **Kotak Mahindra Bank** branch.\n• **Where to Enquire:** Scholarship Desk in the **Administrative Block**.",
-    "source_url": "https://rvce.edu.in/scholarship",
-    "related_building_codes": ["ADMIN"],
-    "follow_ups": [
-      "Where is the Administrative Block?",
-      "Where is Kotak Mahindra Bank / ATM on campus?",
-      "Tell me about RVCE admissions"
+      "Where is the Health Centre on campus?",
+      "Where is Big Mingos Food Court?"
     ]
   },
   {
     "doc_id": "RVCE_HEALTH_MEDICAL",
-    "title": "On-Campus Health Centre, 24x7 Ambulance & Medical Aid",
-    "category": "STUDENT_SERVICES",
+    "title": "On-Campus Health Centre, First Aid & 24x7 Ambulance",
+    "category": "FACILITY",
     "keywords": [
       "health",
       "health centre",
@@ -450,25 +253,23 @@
       "first aid",
       "emergency",
       "sick",
-      "hospital",
-      "medicine",
-      "pharmacy"
+      "hospital"
     ],
     "aliases": ["medical clinic", "campus doctor", "first aid", "ambulance service"],
-    "summary": "RVCE has an on-campus Health Centre staffed by doctors and nurses with outpatient dispensary, emergency first aid, oxygen/nebulizer equipment, isolation beds, and 24/7 ambulance service.",
-    "content": "The **RVCE Health Centre** provides medical care to students, faculty, and campus visitors:\n\n• **Services:** Outpatient consultation, dispensary, minor procedure room, day-care/isolation beds, emergency first aid, and **24/7 ambulance service**.\n• **Equipment & Staff:** Equipped with oxygen cylinders, nebulizers, pulse oximeters, and glucometers, staffed by qualified medical doctors and nursing personnel.",
+    "summary": "RVCE has an on-campus Health Centre staffed by doctors and nurses with outpatient dispensary, emergency first aid, isolation beds, and 24/7 ambulance service.",
+    "content": "The **RVCE Health Centre** provides on-campus medical assistance:\n\n• **Services:** Outpatient consultation, dispensary, emergency first aid, day-care/isolation beds, oxygen & nebulizer support, and **24/7 ambulance service**.\n• **Accessibility:** Step-free ramp access is available for patients.",
     "source_url": "https://rvce.edu.in/health-centre",
     "related_building_codes": ["ADMIN"],
     "follow_ups": [
-      "Where is the Medical & First-Aid Clinic on the map?",
-      "Tell me about RVCE anti-ragging policy",
-      "Where is the nearest ATM on campus?"
+      "Where is Kotak Mahindra Bank / ATM?",
+      "Where is Big Mingos Food Court?",
+      "What is RVCE's campus phone number?"
     ]
   },
   {
     "doc_id": "RVCE_BANK_ATM_FOOD",
     "title": "Campus Dining (Big Mingos, Food Court) & Kotak Mahindra Bank / ATM",
-    "category": "CAMPUS_LIFE",
+    "category": "FACILITY",
     "keywords": [
       "food",
       "eat",
@@ -494,83 +295,47 @@
       "print"
     ],
     "aliases": ["where to eat", "campus canteen", "big mingos", "kotak bank", "campus atm"],
-    "summary": "RVCE features Big Mingos / RV Food Court for meals & snacks, plus a full on-campus Kotak Mahindra Bank branch with a 24/7 ATM.",
-    "content": "Everyday student essentials right inside the RVCE campus:\n\n• **Food & Dining:** **Big Mingos / RV Food Court** and campus cafeterias serve South & North Indian meals, snacks, chaats, tea/coffee, and fresh juices throughout college hours.\n• **Banking & 24/7 ATM:** An air-conditioned, fully computerized **Kotak Mahindra Bank** branch and **24/7 ATM** operate inside the campus for student accounts, fee payments, and cash withdrawals.\n• **Stationery & Reprography:** On-campus stationery, printing, binding, and photocopy facilities are available near the academic blocks.",
+    "summary": "RVCE features Big Mingos / RV Food Court for meals & snacks, plus an on-campus Kotak Mahindra Bank branch and 24/7 ATM.",
+    "content": "Everyday campus amenities:\n\n• **Food & Dining:** **Big Mingos / RV Food Court** and campus cafeterias serve South & North Indian meals, snacks, tea/coffee, and fresh juices.\n• **Banking & 24/7 ATM:** On-campus **Kotak Mahindra Bank** branch and **24/7 ATM** for banking and cash withdrawals.\n• **Stationery & Print:** Stationery, printing, and photocopy shops are available near the academic blocks.",
     "source_url": "https://rvce.edu.in/facilities",
     "related_building_codes": ["MINGOS", "ADMIN"],
     "follow_ups": [
       "How do I walk from Main Gate to Big Mingos Food Court?",
-      "Where is the nearest ATM?",
-      "Where is the Central Library?"
-    ]
-  },
-  {
-    "doc_id": "RVCE_ANTI_RAGGING",
-    "title": "Zero-Tolerance Anti-Ragging Policy & Student Welfare",
-    "category": "STUDENT_SERVICES",
-    "keywords": [
-      "anti ragging",
-      "antiragging",
-      "ragging",
-      "affidavit",
-      "safety",
-      "discipline",
-      "harassment",
-      "complaint",
-      "helpline",
-      "counselling",
-      "counselor",
-      "mentor"
-    ],
-    "aliases": ["anti ragging policy", "student safety", "ragging complaint"],
-    "summary": "RVCE enforces strict Zero-Tolerance Anti-Ragging per Supreme Court/UGC/AICTE norms. Annual online anti-ragging affidavits are mandatory, and dedicated counsellors & squads protect students.",
-    "content": "RVCE enforces a strict **Zero-Tolerance Anti-Ragging Policy** in accordance with Supreme Court, UGC, AICTE, and VTU directives:\n\n• **Strict Action:** Ragging is a criminal offence resulting in immediate expulsion and legal action.\n• **Mandatory Affidavit:** Every student and parent submits an annual online anti-ragging undertaking (`antiragging.in`) to their faculty counsellor.\n• **Support:** Anti-Ragging Committee & Flying Squads monitor campus and hostels round-the-clock, alongside dedicated student counselling rooms.",
-    "source_url": "https://rvce.edu.in/anti-ragging",
-    "related_building_codes": ["ADMIN"],
-    "follow_ups": [
-      "Where is the EEE-101 Counselling Room?",
-      "Tell me about RVCE hostels",
-      "What is RVCE's contact phone number?"
+      "Where is the Central Library?",
+      "Where is the Health Centre?"
     ]
   },
   {
     "doc_id": "RVCE_CENTRES_OF_EXCELLENCE",
-    "title": "Industry-Backed Centres of Excellence (CoE) & Research Labs",
-    "category": "RESEARCH",
+    "title": "Campus Research Labs & Centres of Excellence (CoE)",
+    "category": "LABS",
     "keywords": [
       "centre of excellence",
       "center of excellence",
       "coe",
-      "research",
+      "research labs",
       "cisco",
       "toyota",
       "hpcc",
       "boston",
       "e-mobility",
-      "iot",
-      "quantum",
-      "autonomous vehicles",
-      "healthcare",
-      "innovation",
-      "labs",
-      "patents",
-      "incubation"
+      "iot lab"
     ],
-    "aliases": ["rvce research", "centres of excellence", "industry labs"],
-    "summary": "RVCE hosts industry-backed Centres of Excellence with Cisco (IoT), Toyota Kirloskar (Automotive), HPCC Systems (Cognitive Systems), Boston (AI), e-Mobility, Quantum Information, and Healthcare Tech.",
-    "content": "RVCE hosts multidisciplinary **industry-backed Centres of Excellence (CoE)** driving research, patents, and product development:\n\n• **Computing & AI:** RVCE–HPCC Systems Cognitive Intelligent Systems (CSE), RVCE–Boston AI Research & Business Solutions (AI/ML), Cisco–RVCE CoE in IoT (MCA), and Quantum Information.\n• **Mobility & Energy:** RV–Toyota Kirloskar CoE in Automotive Engineering (ME), CoE in e-Mobility (EEE), Connected Autonomous Vehicles, and Hydrogen & Green Technology.\n• **Healthcare & Materials:** CoE in Health Care Technology Research (EIE), Computational Genomics, Smart Antennas, and Advanced Materials Fabrication.",
+    "aliases": ["rvce labs", "centres of excellence", "industry labs"],
+    "summary": "RVCE hosts industry-backed Centres of Excellence across CSE, EEE, ME, AIML, MCA, and EIE blocks (Cisco IoT, Toyota Automotive, HPCC, Boston AI, e-Mobility, Healthcare Tech).",
+    "content": "Industry-backed **Centres of Excellence (CoE)** located across RVCE academic blocks:\n\n• **CSE / AIML / MCA Blocks:** HPCC Systems Cognitive Lab, RVCE–Boston AI Research Lab, and Cisco–RVCE IoT Centre.\n• **ME & EEE Blocks:** RV–Toyota Kirloskar Automotive Centre and Centre of Excellence in e-Mobility.\n• **EIE Block:** Centre of Excellence in Health Care Technology Research (CHTR).",
     "source_url": "https://rvce.edu.in/research",
     "related_building_codes": ["CSE", "EEE", "ME", "AIML"],
     "follow_ups": [
       "Where is the CSE department?",
       "Where is the EEE block?",
-      "Tell me about RVCE placements"
+      "Where is the Mechanical Engineering block?"
     ]
   },
   {
-    "doc_id": "RVCE_WIFI_IT_SERVICES",
-    "title": "Campus Wi-Fi, @rvce.edu.in Email & Digital Access",
-    "category": "STUDENT_SERVICES",
+    "doc_id": "RVCE_WIFI_PORTAL_ACCESS",
+    "title": "@rvce.edu.in Sign-In, Indoor Maps & Campus Wi-Fi",
+    "category": "ACCESS",
     "keywords": [
       "wifi",
       "wi-fi",
@@ -579,22 +344,18 @@
       "rvce.edu.in",
       "google sso",
       "login",
-      "portal",
-      "sap",
-      "moodle",
-      "eduroam",
       "indoor map access",
       "faculty access"
     ],
     "aliases": ["campus wifi", "rvce mail", "why sign in with rvce email"],
-    "summary": "Students and staff receive official @rvce.edu.in Google Workspace accounts for campus Wi-Fi, academic portals, and unlocking indoor floor maps & faculty directory in RVCE Campus Navigator.",
-    "content": "Digital infrastructure & institutional access at RVCE:\n\n• **Official Institutional Email (`@rvce.edu.in`):** Issued to all RVCE students and faculty for Google Workspace, academic notices, library remote access, and internal campus apps.\n• **RVCE Campus Navigator Access:** Anyone (visitors, parents, guests) can freely use **Live Outdoor GPS Navigation, Campus Map, and Public Guide**. Signing in with a verified **`@rvce.edu.in` Google account** unlocks **Indoor Floor Blueprints, Room Search, and the Faculty Cabin Directory**.\n• **Campus Wi-Fi:** High-speed Wi-Fi is available across academic blocks, Central Library, and hostels using student/staff credentials.",
+    "summary": "Anyone can use outdoor campus navigation freely. Signing in with an @rvce.edu.in Google account unlocks indoor building floor plans and the faculty cabin directory.",
+    "content": "Campus Navigator & Digital Access:\n\n• **Public Access (No Login Needed):** Outdoor Campus Map, live GPS walking/driving routes, building locations, and campus facilities.\n• **`@rvce.edu.in` Google Sign-In:** Unlocks **Indoor Floor Blueprints, Room/Lab Search, and the Faculty Cabin Directory** for RVCE students and staff.\n• **Campus Wi-Fi:** Available across academic blocks, Central Library, and hostels using official RVCE credentials.",
     "source_url": "https://rvce.edu.in",
     "related_building_codes": ["ADMIN", "CSE"],
     "follow_ups": [
       "How do I walk from Main Gate to CSE Block?",
-      "Tell me about RVCE Central Library",
-      "What are RVCE campus timings?"
+      "Where is the Central Library?",
+      "How do I reach RVCE by Namma Metro?"
     ]
   }
 ]

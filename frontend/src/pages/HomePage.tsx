@@ -52,8 +52,8 @@ const QUICK_ACCESS_CARDS = [
     icon: Building2,
   },
   {
-    title: 'Campus Guide AI Assistant',
-    description: 'Ask natural language questions about RVCE buildings, labs, routes, and faculty cabins.',
+    title: 'Campus Assistant',
+    description: 'Ask about RVCE buildings, campus routes, metro access, facilities, and faculty cabins.',
     to: '/guide',
     icon: UserCheck,
   },

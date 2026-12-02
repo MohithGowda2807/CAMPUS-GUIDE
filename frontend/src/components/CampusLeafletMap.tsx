@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { AlertTriangle, Compass, LocateFixed, MousePointerClick, Navigation } from 'lucide-react';
+import {
+  AlertTriangle,
+  Compass,
+  LocateFixed,
+  Minus,
+  MousePointerClick,
+  Navigation,
+  Plus,
+} from 'lucide-react';
 import { smoothHeadingDegrees } from '../services/liveNavigationEngine';
 import type {
   Building,
@@ -53,7 +61,7 @@ interface CampusLeafletMapProps {
 }
 
 function createPinIcon(selected: boolean, kind: 'BUILDING' | 'FACILITY'): L.DivIcon {
-  const fill = selected ? '#DC2626' : kind === 'BUILDING' ? '#27447E' : '#0F766E';
+  const fill = selected ? '#D97706' : kind === 'BUILDING' ? '#8C1D40' : '#0F766E';
   const size = selected ? 30 : 20;
   const ring = selected
     ? `<circle cx="18" cy="18" r="16" fill="none" stroke="#DC2626" stroke-width="2" stroke-opacity="0.35"/>`
@@ -172,6 +180,7 @@ export function CampusLeafletMap({
   className = 'h-full w-full',
 }: CampusLeafletMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const rotateWrapperRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const geoLayerRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
@@ -180,6 +189,10 @@ export function CampusLeafletMap({
   const syncedCenterRef = useRef<boolean>(false);
   const lastFittedRouteKeyRef = useRef<string | null>(null);
   const smoothHeadingRef = useRef<number | null>(null);
+
+  // Smooth two-finger map rotation state (stored in ref for 60fps DOM updates + state for compass needle)
+  const mapBearingRef = useRef<number>(0);
+  const [mapBearingDeg, setMapBearingDeg] = useState<number>(0);
 
   const pickingTargetRef = useRef(pickingTarget);
   pickingTargetRef.current = pickingTarget;
@@ -199,6 +212,16 @@ export function CampusLeafletMap({
   const initLng = center?.lng ?? DEFAULT_RVCE_LNG;
   const initZoom = center?.zoom ?? DEFAULT_ZOOM;
 
+  const applyMapBearingDom = (deg: number) => {
+    const normalized = ((deg % 360) + 360) % 360;
+    mapBearingRef.current = normalized;
+    const wrapper = rotateWrapperRef.current;
+    if (wrapper) {
+      wrapper.style.transform = `rotate(${normalized.toFixed(1)}deg)`;
+      wrapper.style.setProperty('--map-bearing', `${normalized.toFixed(1)}deg`);
+    }
+  };
+
   // Helper to rotate the existing SVG compass arrow directly on the GPU without touching React state
   const applyArrowRotationDom = (deg: number) => {
     const marker = userLocationMarkerRef.current;
@@ -210,13 +233,24 @@ export function CampusLeafletMap({
     }
   };
 
-  // Initialize Leaflet map instance ONCE (attributionControl: false removes weird copyright strip)
+  // Initialize Leaflet map instance ONCE with smooth fractional pinch-zoom + two-finger twist rotation
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
       center: [initLat, initLng],
       zoom: initZoom,
+      minZoom: 14,
+      maxZoom: 20,
+      zoomSnap: 0.25,
+      zoomDelta: 0.5,
+      wheelPxPerZoomLevel: 90,
+      touchZoom: !previewMode,
+      doubleClickZoom: !previewMode,
+      dragging: !previewMode,
+      bounceAtZoomLimits: false,
+      inertia: true,
+      inertiaDeceleration: 2400,
       zoomControl: false,
       attributionControl: false,
       scrollWheelZoom: !previewMode,
@@ -649,9 +683,81 @@ export function CampusLeafletMap({
     onSelectFacility,
   ]);
 
+  // Two-finger smooth twist-to-rotate gesture (works simultaneously with Leaflet's native pinch-to-zoom!)
+  useEffect(() => {
+    if (previewMode) return;
+    const el = rotateWrapperRef.current;
+    if (!el) return;
+
+    let startAngle = 0;
+    let startBearing = 0;
+    let isRotating = false;
+    let twistAccumulated = 0;
+
+    const getTouchAngle = (t1: Touch, t2: Touch) =>
+      (Math.atan2(t2.clientY - t1.clientY, t2.clientX - t1.clientX) * 180) / Math.PI;
+
+    const onTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length === 2) {
+        startAngle = getTouchAngle(ev.touches[0], ev.touches[1]);
+        startBearing = mapBearingRef.current;
+        isRotating = true;
+        twistAccumulated = 0;
+      }
+    };
+
+    const onTouchMove = (ev: TouchEvent) => {
+      if (!isRotating || ev.touches.length !== 2) return;
+      const curAngle = getTouchAngle(ev.touches[0], ev.touches[1]);
+      let delta = curAngle - startAngle;
+      if (delta > 180) delta -= 360;
+      if (delta < -180) delta += 360;
+      twistAccumulated = Math.max(twistAccumulated, Math.abs(delta));
+      // Small 6-degree deadzone so pure pinch-to-zoom doesn't accidentally jitter rotation
+      if (twistAccumulated >= 6) {
+        applyMapBearingDom(startBearing + delta);
+      }
+    };
+
+    const onTouchEnd = (ev: TouchEvent) => {
+      if (isRotating && ev.touches.length < 2) {
+        isRotating = false;
+        setMapBearingDeg(Math.round(mapBearingRef.current));
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: true });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [previewMode]);
+
   const handleResetToCampus = () => {
     setGeoNotice(null);
+    // If map is rotated, first snap bearing smoothly back to North (0°); if already North, fly to campus center
+    if (Math.abs(mapBearingRef.current) > 2 && Math.abs(360 - mapBearingRef.current) > 2) {
+      applyMapBearingDom(0);
+      setMapBearingDeg(0);
+      return;
+    }
+    applyMapBearingDom(0);
+    setMapBearingDeg(0);
     mapRef.current?.flyTo([initLat, initLng], initZoom, { duration: 0.45 });
+  };
+
+  const handleZoomIn = () => {
+    mapRef.current?.zoomIn(0.75, { animate: true });
+  };
+
+  const handleZoomOut = () => {
+    mapRef.current?.zoomOut(0.75, { animate: true });
   };
 
   const handleLocateUser = () => {
@@ -670,7 +776,7 @@ export function CampusLeafletMap({
             radius: 8,
             color: '#FFFFFF',
             weight: 2.5,
-            fillColor: '#2563EB',
+            fillColor: '#8C1D40',
             fillOpacity: 1,
           }).addTo(mapRef.current);
         }
@@ -684,14 +790,23 @@ export function CampusLeafletMap({
     );
   };
 
+  const isRotated = Math.abs(mapBearingDeg) > 2 && Math.abs(360 - mapBearingDeg) > 2;
+
   return (
-    <div className={`relative ${className}`}>
-      <div ref={containerRef} className="h-full w-full z-0" />
+    <div className={`relative overflow-hidden ${className}`}>
+      {/* Oversized GPU-rotated map stage so 360° two-finger rotation never reveals empty corners */}
+      <div
+        ref={rotateWrapperRef}
+        className="absolute inset-[-32%] z-0 origin-center will-change-transform"
+        style={{ transition: isRotated ? 'none' : 'transform 0.25s ease-out' }}
+      >
+        <div ref={containerRef} className="h-full w-full" />
+      </div>
 
       {/* Active Map Point-Picking Banner */}
       {pickingTarget && !previewMode && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[550] bg-[#202938] text-white px-4 py-2 rounded-full shadow-md text-xs font-semibold flex items-center gap-2">
-          <MousePointerClick className="w-4 h-4 text-sky-300 shrink-0" />
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[550] bg-[#1C1917] text-white px-4 py-2 rounded-full shadow-md text-xs font-semibold flex items-center gap-2">
+          <MousePointerClick className="w-4 h-4 text-amber-300 shrink-0" />
           <span>
             Tap anywhere on map for {pickingTarget === 'ORIGIN' ? 'Start (A)' : 'Destination (B)'}
           </span>
@@ -707,9 +822,9 @@ export function CampusLeafletMap({
         </div>
       )}
 
-      {/* Clean Minimal Floating Map Controls — Positioned at Bottom-Right (Google Maps style, NEVER overlaps top cards!) */}
+      {/* Clean Minimal Floating Map Controls — Positioned at Bottom-Right */}
       {!previewMode && (
-        <div className={`absolute ${controlsTopOffsetClass} right-3 z-[640] flex flex-col items-end gap-2.5`}>
+        <div className={`absolute ${controlsTopOffsetClass} right-3 z-[640] flex flex-col items-end gap-2`}>
           {isNavigating && !followUser && onRecenterFollow && (
             <button
               type="button"
@@ -720,21 +835,50 @@ export function CampusLeafletMap({
               Re-center
             </button>
           )}
+          <div className="flex flex-col rounded-full bg-[var(--rvce-surface)] border border-[var(--rvce-border)] shadow-lg overflow-hidden">
+            <button
+              type="button"
+              onClick={handleZoomIn}
+              className="w-10 h-10 text-[var(--rvce-primary)] hover:bg-[var(--rvce-primary-soft)] flex items-center justify-center active:scale-95 transition-colors cursor-pointer border-b border-[var(--rvce-border)]"
+              title="Zoom in"
+              aria-label="Zoom in"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleZoomOut}
+              className="w-10 h-10 text-[var(--rvce-primary)] hover:bg-[var(--rvce-primary-soft)] flex items-center justify-center active:scale-95 transition-colors cursor-pointer"
+              title="Zoom out"
+              aria-label="Zoom out"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+          </div>
           <button
             type="button"
             onClick={handleLocateUser}
-            className="w-11 h-11 rounded-full bg-white text-[#27447E] border border-[#CBD5E1] shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+            className="w-10 h-10 rounded-full bg-[var(--rvce-surface)] text-[var(--rvce-primary)] border border-[var(--rvce-border)] shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
             title="My Live GPS Location"
+            aria-label="My Live GPS Location"
           >
             <LocateFixed className="w-5 h-5" />
           </button>
           <button
             type="button"
             onClick={handleResetToCampus}
-            className="w-11 h-11 rounded-full bg-white text-[#27447E] border border-[#CBD5E1] shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-            title="Reset to RVCE Campus"
+            className={`w-10 h-10 rounded-full border shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer ${
+              isRotated
+                ? 'bg-[var(--rvce-primary)] text-white border-[var(--rvce-primary)]'
+                : 'bg-[var(--rvce-surface)] text-[var(--rvce-primary)] border-[var(--rvce-border)]'
+            }`}
+            title={isRotated ? 'Reset map rotation to North Up' : 'Reset to RVCE Campus'}
+            aria-label="Compass reset"
           >
-            <Compass className="w-5 h-5" />
+            <Compass
+              className="w-5 h-5 transition-transform"
+              style={{ transform: `rotate(${-mapBearingDeg}deg)` }}
+            />
           </button>
         </div>
       )}
@@ -749,12 +893,12 @@ export function CampusLeafletMap({
 
       {/* Geolocation Permission Notice */}
       {geoNotice && (
-        <div className="absolute bottom-24 left-3 right-3 max-w-sm z-[550] bg-white border border-[#E2E8F0] rounded-lg px-3.5 py-2.5 text-xs text-[#202938] shadow-md flex items-center justify-between gap-3">
+        <div className="absolute bottom-24 left-3 right-3 max-w-sm z-[550] bg-[var(--rvce-surface)] border border-[var(--rvce-border)] rounded-lg px-3.5 py-2.5 text-xs text-[var(--rvce-text)] shadow-md flex items-center justify-between gap-3">
           <span>{geoNotice}</span>
           <button
             type="button"
             onClick={() => setGeoNotice(null)}
-            className="text-[#27447E] font-semibold shrink-0 cursor-pointer"
+            className="text-[var(--rvce-primary)] font-semibold shrink-0 cursor-pointer"
           >
             OK
           </button>
