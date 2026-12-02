@@ -1,8 +1,9 @@
 {
+  "id": "/?pwa=v3",
   "name": "RVCE Campus Navigator",
   "short_name": "RVCE Map",
   "description": "Official RV College of Engineering Campus Navigation, Indoor Floor Blueprints, Faculty Availability & Campus Assistant",
-  "start_url": "/",
+  "start_url": "/?pwa=v3",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
@@ -10,16 +11,28 @@
   "theme_color": "#8C1D40",
   "icons": [
     {
-      "src": "/assets/rvce-crest.png",
+      "src": "/assets/rvce-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "/assets/rvce-crest.png",
+      "src": "/assets/rvce-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/rvce-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/rvce-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

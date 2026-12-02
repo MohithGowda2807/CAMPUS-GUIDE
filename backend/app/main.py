@@ -173,6 +173,16 @@ def create_app() -> FastAPI:
             if full_path:
                 candidate = (frontend_dist / full_path).resolve()
                 if str(candidate).startswith(str(frontend_dist.resolve())) and candidate.is_file():
+                    if candidate.name == "manifest.webmanifest":
+                        return FileResponse(
+                            str(candidate),
+                            media_type="application/manifest+json",
+                            headers={
+                                "Cache-Control": "no-store, no-cache, must-revalidate",
+                                "Pragma": "no-cache",
+                                "Expires": "0",
+                            },
+                        )
                     return FileResponse(str(candidate))
             return FileResponse(
                 str(frontend_dist / "index.html"),

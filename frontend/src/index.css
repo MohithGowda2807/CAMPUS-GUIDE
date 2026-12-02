@@ -176,6 +176,20 @@
   background-color: var(--rvce-primary-soft) !important;
 }
 
+/* Keep RVCE official crest & full logo crisp and legible on dark surfaces */
+[data-theme="dark"] img[src*="rvce-crest"] {
+  background-color: #FFFFFF;
+  padding: 3px;
+  border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+[data-theme="dark"] img[src*="rvce-logo"] {
+  background-color: #FFFFFF;
+  padding: 6px 12px;
+  border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
 /* CRITICAL FOR SMOOTH MOBILE MAP: Let Leaflet own 100% of touch pan & pinch-to-zoom */
 .leaflet-container {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
