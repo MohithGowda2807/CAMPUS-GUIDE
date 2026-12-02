@@ -1,13 +1,13 @@
 {
   "name": "RVCE Campus Navigator",
   "short_name": "RVCE Map",
-  "description": "Official RV College of Engineering Campus Navigation, Indoor Floor Blueprints, Faculty Availability & Hybrid Campus Guide",
+  "description": "Official RV College of Engineering Campus Navigation, Indoor Floor Blueprints, Faculty Availability & Campus Assistant",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#F5F7FA",
-  "theme_color": "#27447E",
+  "background_color": "#F6F3EE",
+  "theme_color": "#8C1D40",
   "icons": [
     {
       "src": "/assets/rvce-crest.png",
