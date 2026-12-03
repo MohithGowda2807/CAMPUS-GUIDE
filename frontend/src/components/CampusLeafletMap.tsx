@@ -24,7 +24,9 @@ const DEFAULT_RVCE_LAT = 12.92355;
 const DEFAULT_RVCE_LNG = 77.49985;
 const DEFAULT_ZOOM = 16.6;
 const LIGHT_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const DARK_TILE_URL = 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png';
+
+// Point MapLibre GL v6 Web Worker to our bundled public worker (prevents 404 on Vite 8 / Render!)
+maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
 
 interface CampusLeafletMapProps {
   center?: { lat: number; lng: number; zoom: number };
@@ -62,7 +64,7 @@ interface CampusLeafletMapProps {
   className?: string;
 }
 
-function buildRasterStyle(tileUrl: string): maplibregl.StyleSpecification {
+function buildRasterStyle(tileUrl: string, isDark: boolean): maplibregl.StyleSpecification {
   return {
     version: 8,
     sources: {
@@ -85,6 +87,17 @@ function buildRasterStyle(tileUrl: string): maplibregl.StyleSpecification {
         source: 'campus-tiles',
         minzoom: 0,
         maxzoom: 22,
+        paint: isDark
+          ? {
+              'raster-brightness-max': 0.56,
+              'raster-saturation': -0.35,
+              'raster-contrast': 0.14,
+            }
+          : {
+              'raster-brightness-max': 1,
+              'raster-saturation': 0,
+              'raster-contrast': 0,
+            },
       },
       {
         id: 'campus-boundary-line',
@@ -343,7 +356,8 @@ export function CampusLeafletMap({
   className = 'h-full w-full',
 }: CampusLeafletMapProps) {
   const { theme } = useTheme();
-  const resolvedTileUrl = theme === 'dark' ? DARK_TILE_URL : tileUrl || LIGHT_TILE_URL;
+  const isDark = theme === 'dark';
+  const resolvedTileUrl = tileUrl || LIGHT_TILE_URL;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -406,7 +420,7 @@ export function CampusLeafletMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: buildRasterStyle(resolvedTileUrl),
+      style: buildRasterStyle(resolvedTileUrl, isDark),
       center: [initLng, initLat],
       zoom: initZoom,
       minZoom: 14,
@@ -526,15 +540,14 @@ export function CampusLeafletMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Dynamically swap Light/Dark raster tiles cleanly without destroying the map or losing camera bearing!
+  // Dynamically adjust Light/Dark raster paint cleanly without API keys or reloading tiles!
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !styleLoadedRef.current) return;
-    const src = map.getSource('campus-tiles') as maplibregl.RasterTileSource | undefined;
-    if (src && typeof src.setTiles === 'function') {
-      src.setTiles([resolvedTileUrl]);
-    }
-  }, [resolvedTileUrl]);
+    if (!map || !mapReady || !map.getLayer('campus-tiles-layer')) return;
+    map.setPaintProperty('campus-tiles-layer', 'raster-brightness-max', isDark ? 0.56 : 1);
+    map.setPaintProperty('campus-tiles-layer', 'raster-saturation', isDark ? -0.35 : 0);
+    map.setPaintProperty('campus-tiles-layer', 'raster-contrast', isDark ? 0.14 : 0);
+  }, [isDark, mapReady]);
 
   // =========================================================================
   // ROCK-SOLID HEADING FUSION (ZERO FLICKER / ZERO RANDOM JUMPING):

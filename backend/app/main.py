@@ -183,6 +183,8 @@ def create_app() -> FastAPI:
                                 "Expires": "0",
                             },
                         )
+                    if candidate.suffix == ".mjs":
+                        return FileResponse(str(candidate), media_type="application/javascript")
                     return FileResponse(str(candidate))
             return FileResponse(
                 str(frontend_dist / "index.html"),
