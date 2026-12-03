@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "leaflet/dist/leaflet.css";
+@import "maplibre-gl/dist/maplibre-gl.css";
 
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
@@ -190,41 +190,36 @@
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
-/* CRITICAL FOR SMOOTH MOBILE MAP: Let Leaflet own 100% of touch pan & pinch-to-zoom */
-.leaflet-container {
+/* CRITICAL FOR SMOOTH 60FPS WEBGL MOBILE MAP: MapLibre owns 100% of touch pan, pinch-zoom & 360° rotation */
+.maplibregl-map {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  background-color: #EDE8E0;
   touch-action: none !important;
   -webkit-user-select: none;
   user-select: none;
 }
 
-[data-theme="dark"] .leaflet-container {
-  background-color: #111620;
-}
-
-/* Google-Maps-Night-Style Dark Map Tiles (routes, markers, and pins stay vibrant & crisp!) */
-[data-theme="dark"] .leaflet-tile-pane {
-  filter: invert(92%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
-}
-
-.leaflet-control-attribution {
+.maplibregl-ctrl-attrib,
+.maplibregl-ctrl-logo {
   display: none !important;
 }
 
-.rvce-map-tooltip {
-  background-color: #1C1917 !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  border-radius: 6px !important;
-  color: #FFFFFF !important;
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  padding: 3px 8px !important;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.32) !important;
+.maplibregl-popup-content {
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+  background-color: var(--rvce-surface) !important;
+  color: var(--rvce-text) !important;
+  border: 1px solid var(--rvce-border) !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22) !important;
 }
 
-.rvce-map-tooltip::before {
-  border-top-color: #1C1917 !important;
+.maplibregl-popup-tip {
+  border-top-color: var(--rvce-surface) !important;
+}
+
+.maplibregl-popup-close-button {
+  color: var(--rvce-muted) !important;
+  font-size: 16px !important;
+  padding: 2px 6px !important;
 }
 
 /* Smooth momentum scrolling on mobile sheets & lists */

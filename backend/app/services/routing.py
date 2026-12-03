@@ -11,6 +11,7 @@ from backend.app.config.database import get_mongo_db
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 FALLBACK_SEED_PATH = REPO_ROOT / "database" / "seed_data" / "rvce_campus_routing_network.json"
+OSM_GEOMETRIES_PATH = REPO_ROOT / "database" / "seed_data" / "rvce_campus_osm_geometries.json"
 
 WALK_SPEED_MPS = 1.35  # ~4.85 km/h comfortable campus walking pace
 VEHICLE_SPEED_MPS = 4.45  # ~16 km/h internal campus speed limit
@@ -42,16 +43,29 @@ class SnapPoint:
     snap_distance_m: float
 
 
+@dataclass(frozen=True)
+class BuildingEntrances:
+    building_code: str
+    building_name: str
+    centroid_lat: float
+    centroid_lng: float
+    entrances: tuple[tuple[float, float], ...]  # All real doorway & multi-side perimeter access coords
+
+
 class CampusRoutingGraph:
     def __init__(self, edges: list[GraphEdge]) -> None:
         self.edges = edges
         self.nodes: dict[str, tuple[float, float]] = {}
+        self.node_degree: dict[str, int] = {}
         self.walk_adj: dict[str, list[tuple[str, float, GraphEdge]]] = {}
         self.veh_adj: dict[str, list[tuple[str, float, GraphEdge]]] = {}
+        self.building_entrances: list[BuildingEntrances] = []
 
         for e in edges:
             self.nodes[e.u] = (e.u_lat, e.u_lng)
             self.nodes[e.v] = (e.v_lat, e.v_lng)
+            self.node_degree[e.u] = self.node_degree.get(e.u, 0) + 1
+            self.node_degree[e.v] = self.node_degree.get(e.v, 0) + 1
 
             # Walking uses BOTH double-line roads (VEHICLE_AND_WALK) and red-dashed paths (WALK_ONLY)
             step_penalty = 1.25 if e.is_steps else 1.0
@@ -68,6 +82,85 @@ class CampusRoutingGraph:
                 else:
                     self.veh_adj.setdefault(e.u, []).append((e.v, e.length_m, e))
                     self.veh_adj.setdefault(e.v, []).append((e.u, e.length_m, e))
+
+        self._extract_multi_entrances()
+
+    def _extract_multi_entrances(self) -> None:
+        """
+        Automatically identifies ALL physical entrances for every RVCE building footprint:
+        1. Every degree-1 red-dashed footway doorway node within 16m of the building perimeter.
+        2. Closest perimeter access node on each compass side (N/S/E/W) within 14m of the building
+           polygon, deduplicated so every side with a real walkway/gate is routable!
+        """
+        if not OSM_GEOMETRIES_PATH.exists():
+            return
+        try:
+            geom_data = json.loads(OSM_GEOMETRIES_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            return
+
+        for b in geom_data.get("buildings", []):
+            clat = float(b["latitude"])
+            clng = float(b["longitude"])
+            fp = b.get("footprint")
+            if not isinstance(fp, dict) or fp.get("type") != "Polygon":
+                continue
+            ring = fp.get("coordinates", [[]])[0]
+            if len(ring) < 3:
+                continue
+
+            chosen: list[tuple[float, float]] = []
+
+            def _add_if_distinct(lat: float, lng: float, min_sep_m: float = 9.0) -> None:
+                for ex_lat, ex_lng in chosen:
+                    if haversine_m(lat, lng, ex_lat, ex_lng) < min_sep_m:
+                        return
+                chosen.append((lat, lng))
+
+            def _min_poly_dist(nlat: float, nlng: float) -> float:
+                best_d = 1e9
+                for i in range(len(ring) - 1):
+                    d, _, _, _ = project_point_to_segment(
+                        nlat, nlng, ring[i][1], ring[i][0], ring[i + 1][1], ring[i + 1][0]
+                    )
+                    if d < best_d:
+                        best_d = d
+                return best_d
+
+            # Priority 1: Explicit OSM doorway endpoints (degree-1 red-dashed walkway tips)
+            deg1_candidates: list[tuple[float, float, float]] = []
+            quadrant_best: dict[int, tuple[float, float, float]] = {}
+
+            for nid, (nlat, nlng) in self.nodes.items():
+                # Fast bounding box pre-filter (~90m)
+                if abs(nlat - clat) > 0.0010 or abs(nlng - clng) > 0.0010:
+                    continue
+                pd = _min_poly_dist(nlat, nlng)
+                if pd <= 16.0 and self.node_degree.get(nid, 0) == 1:
+                    deg1_candidates.append((pd, nlat, nlng))
+                if pd <= 14.0:
+                    # 4 compass quadrants relative to building centroid (N/E/S/W)
+                    brg = bearing_deg(clat, clng, nlat, nlng)
+                    quad = int(((brg + 45.0) % 360.0) // 90.0)
+                    prev = quadrant_best.get(quad)
+                    if prev is None or pd < prev[0]:
+                        quadrant_best[quad] = (pd, nlat, nlng)
+
+            for _, lat, lng in sorted(deg1_candidates, key=lambda x: x[0]):
+                _add_if_distinct(lat, lng, min_sep_m=7.0)
+            for _, lat, lng in sorted(quadrant_best.values(), key=lambda x: x[0]):
+                _add_if_distinct(lat, lng, min_sep_m=10.0)
+
+            if chosen:
+                self.building_entrances.append(
+                    BuildingEntrances(
+                        building_code=str(b["building_code"]),
+                        building_name=str(b["building_name"]),
+                        centroid_lat=clat,
+                        centroid_lng=clng,
+                        entrances=tuple(chosen),
+                    )
+                )
 
 
 _cached_graph: CampusRoutingGraph | None = None
@@ -440,6 +533,62 @@ def _build_turn_steps(
     return steps
 
 
+def _resolve_candidate_snaps(
+    graph: CampusRoutingGraph,
+    lat: float,
+    lng: float,
+    mode: str,
+) -> tuple[list[SnapPoint], bool]:
+    """
+    If (lat, lng) matches a known RVCE building centroid (<= 14m), returns snapped network
+    access points for ALL real entrances of that building (is_building_entrance=True).
+    Otherwise returns the single nearest network snap for that outdoor GPS/custom coordinate.
+    """
+    best_bldg: BuildingEntrances | None = None
+    best_dist = 14.0
+    for be in graph.building_entrances:
+        d = haversine_m(lat, lng, be.centroid_lat, be.centroid_lng)
+        if d < best_dist:
+            best_dist = d
+            best_bldg = be
+
+    if best_bldg is not None and best_bldg.entrances:
+        snaps: list[SnapPoint] = []
+        for elat, elng in best_bldg.entrances:
+            snaps.append(_snap_point(graph, elat, elng, mode))
+        return snaps, True
+
+    return [_snap_point(graph, lat, lng, mode)], False
+
+
+def _solve_best_entrance_leg(
+    graph: CampusRoutingGraph,
+    start_snaps: list[SnapPoint],
+    end_snaps: list[SnapPoint],
+    mode: str,
+) -> tuple[SnapPoint, SnapPoint, list[list[float]], list[GraphEdge], float]:
+    """
+    Evaluates all (origin entrance, destination entrance) pairs and returns the
+    true globally shortest walkable/drivable route across all building entrances.
+    """
+    best_result: tuple[SnapPoint, SnapPoint, list[list[float]], list[GraphEdge], float] | None = None
+    best_cost = float("inf")
+    for s_snap in start_snaps:
+        for e_snap in end_snaps:
+            try:
+                coords, edges, net_m = _solve_network_leg(graph, s_snap, e_snap, mode)
+            except ValueError:
+                continue
+            # Include minor off-road snap distance for Vehicle drop-off accuracy
+            eval_cost = net_m + (s_snap.snap_distance_m + e_snap.snap_distance_m if mode == "VEHICLE" else 0.0)
+            if eval_cost < best_cost:
+                best_cost = eval_cost
+                best_result = (s_snap, e_snap, coords, edges, net_m)
+    if best_result is None:
+        raise ValueError("No valid campus route found between selected points.")
+    return best_result
+
+
 async def compute_campus_route(
     from_lat: float,
     from_lng: float,
@@ -459,11 +608,15 @@ async def compute_campus_route(
     road_m = 0.0
 
     if mode_norm == "WALKING":
-        s_snap = _snap_point(graph, from_lat, from_lng, "WALKING")
-        e_snap = _snap_point(graph, to_lat, to_lng, "WALKING")
-        coords, edges, net_m = _solve_network_leg(graph, s_snap, e_snap, "WALKING")
+        start_candidates, start_is_bldg = _resolve_candidate_snaps(graph, from_lat, from_lng, "WALKING")
+        end_candidates, end_is_bldg = _resolve_candidate_snaps(graph, to_lat, to_lng, "WALKING")
+        s_snap, e_snap, coords, edges, net_m = _solve_best_entrance_leg(
+            graph, start_candidates, end_candidates, "WALKING"
+        )
 
-        if s_snap.snap_distance_m > 2.5:
+        # Only add off-path access connector for non-building GPS/custom points genuinely off a walkway (> 3m).
+        # For building-to-building routes, the walk starts and ends accurately right at the physical entrance doorway!
+        if not start_is_bldg and s_snap.snap_distance_m > 3.0:
             legs.append(
                 {
                     "leg_type": "ACCESS_CONNECTOR",
@@ -485,7 +638,7 @@ async def compute_campus_route(
             }
         )
 
-        if e_snap.snap_distance_m > 2.5:
+        if not end_is_bldg and e_snap.snap_distance_m > 3.0:
             legs.append(
                 {
                     "leg_type": "ACCESS_CONNECTOR",
@@ -505,26 +658,29 @@ async def compute_campus_route(
                 road_m += e.length_m
 
         all_steps.extend(_build_turn_steps(coords, edges, "WALKING", "Walk"))
+        arrive_lat = e_snap.lat if end_is_bldg else to_lat
+        arrive_lng = e_snap.lng if end_is_bldg else to_lng
         all_steps.append(
             {
-                "instruction": f"Arrive at {to_label}",
+                "instruction": f"Arrive at {to_label} entrance" if end_is_bldg else f"Arrive at {to_label}",
                 "distance_m": 0,
                 "maneuver": "ARRIVE",
                 "path_type": "DESTINATION",
-                "lat": to_lat,
-                "lng": to_lng,
+                "lat": arrive_lat,
+                "lng": arrive_lng,
             }
         )
     else:
-        # VEHICLE MODE: Strictly follows double-line campus roads (VEHICLE_AND_WALK).
-        # If origin or destination sits inside a pedestrian-only courtyard (> 14m from nearest road),
-        # seamlessly provides the short walking connector to/from the road drop-off point!
-        v_start = _snap_point(graph, from_lat, from_lng, "VEHICLE")
-        v_end = _snap_point(graph, to_lat, to_lng, "VEHICLE")
+        # VEHICLE MODE: Multi-entrance road drop-off routing strictly on double-line campus roads
+        v_starts, start_is_bldg = _resolve_candidate_snaps(graph, from_lat, from_lng, "VEHICLE")
+        v_ends, end_is_bldg = _resolve_candidate_snaps(graph, to_lat, to_lng, "VEHICLE")
+        v_start, v_end, d_coords, d_edges, d_m = _solve_best_entrance_leg(
+            graph, v_starts, v_ends, "VEHICLE"
+        )
 
-        # Optional initial walk to parked vehicle / nearest road if standing inside pedestrian zone
+        # Optional initial walk to nearest road if starting inside pedestrian zone
         used_start_walk = False
-        if v_start.snap_distance_m > 32.0:
+        if not start_is_bldg and v_start.snap_distance_m > 32.0:
             ws_start = _snap_point(graph, from_lat, from_lng, "WALKING")
             ws_end = _snap_point(graph, v_start.lat, v_start.lng, "WALKING")
             w_coords, w_edges, w_m = _solve_network_leg(graph, ws_start, ws_end, "WALKING")
@@ -541,7 +697,7 @@ async def compute_campus_route(
                 )
                 walkway_m += w_m
                 all_steps.extend(_build_turn_steps(w_coords, w_edges, "WALKING", "Walk"))
-        if not used_start_walk and v_start.snap_distance_m > 2.5:
+        if not used_start_walk and not start_is_bldg and v_start.snap_distance_m > 3.0:
             legs.append(
                 {
                     "leg_type": "ACCESS_CONNECTOR",
@@ -553,7 +709,6 @@ async def compute_campus_route(
             )
 
         # Primary vehicle drive leg strictly on double-line roads
-        d_coords, d_edges, d_m = _solve_network_leg(graph, v_start, v_end, "VEHICLE")
         d_dur = max(5, int(round(d_m / VEHICLE_SPEED_MPS)))
         legs.append(
             {
@@ -567,18 +722,18 @@ async def compute_campus_route(
         road_m += d_m
         all_steps.extend(_build_turn_steps(d_coords, d_edges, "VEHICLE", "Drive"))
 
-        # Final pedestrian walk from road drop-off point if destination is inside pedestrian zone (e.g. Big Mingos)
+        # Final pedestrian walk from road drop-off point if destination is inside pedestrian zone
         used_end_walk = False
-        if v_end.snap_distance_m > 32.0:
+        if v_end.snap_distance_m > 28.0:
             we_start = _snap_point(graph, v_end.lat, v_end.lng, "WALKING")
-            we_end = _snap_point(graph, to_lat, to_lng, "WALKING")
-            wt_coords, wt_edges, wt_m = _solve_network_leg(graph, we_start, we_end, "WALKING")
+            we_ends, _ = _resolve_candidate_snaps(graph, to_lat, to_lng, "WALKING")
+            _, best_we, wt_coords, wt_edges, wt_m = _solve_best_entrance_leg(
+                graph, [we_start], we_ends, "WALKING"
+            )
             if wt_m <= v_end.snap_distance_m * 2.4:
                 used_end_walk = True
                 full_tail = [[v_end.lat, v_end.lng], *wt_coords]
-                if we_end.snap_distance_m > 2.5:
-                    full_tail.append([to_lat, to_lng])
-                tail_total_m = round(wt_m + we_end.snap_distance_m, 1)
+                tail_total_m = round(wt_m, 1)
                 legs.append(
                     {
                         "leg_type": "WALK",
@@ -602,7 +757,8 @@ async def compute_campus_route(
                         "lng": v_end.lng,
                     }
                 )
-        if not used_end_walk and v_end.snap_distance_m > 2.5:
+                to_lat, to_lng = best_we.lat, best_we.lng
+        if not used_end_walk and not end_is_bldg and v_end.snap_distance_m > 3.0:
             legs.append(
                 {
                     "leg_type": "ACCESS_CONNECTOR",

@@ -1495,18 +1495,34 @@ export function CampusMapPage() {
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setStepsExpanded((s) => !s)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F1F5F9] text-[11px] font-bold text-[#27447E]"
-                    >
-                      Steps ({activeRoute.steps.length})
-                      {stepsExpanded ? (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronUp className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-1.5">
+                      {destinationPoint && (
+                        <a
+                          href={`https://www.google.com/maps/dir/?api=1${
+                            originPoint ? `&origin=${originPoint.lat},${originPoint.lng}` : ''
+                          }&destination=${destinationPoint.lat},${destinationPoint.lng}&travelmode=${
+                            travelMode === 'VEHICLE' ? 'driving' : 'walking'
+                          }`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--rvce-primary-soft)] text-[11px] font-bold text-[var(--rvce-primary)]"
+                        >
+                          Google Maps
+                        </a>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setStepsExpanded((s) => !s)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F1F5F9] text-[11px] font-bold text-[#27447E]"
+                      >
+                        Steps ({activeRoute.steps.length})
+                        {stepsExpanded ? (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Active Navigation Compact Metrics + Progress Bar + Controls */}
