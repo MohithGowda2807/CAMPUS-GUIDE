@@ -73,7 +73,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
   rerouteCooldownMs: 3500,
   arrivalThresholdM: 16,
   arrivalPersistenceCount: 2,
-  minMovementThresholdM: 2.0,
+  minMovementThresholdM: 1.0,
   maxAcceptableAccuracyM: 65,
   maxStaleFixAgeMs: 20000,
 };

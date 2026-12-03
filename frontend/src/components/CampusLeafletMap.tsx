@@ -72,6 +72,11 @@ function buildRasterStyle(tileUrl: string): maplibregl.StyleSpecification {
         tileSize: 256,
         maxzoom: 19,
       },
+      'campus-boundary': { type: 'geojson', data: emptyFeatureCollection() },
+      'building-footprints': { type: 'geojson', data: emptyFeatureCollection() },
+      'route-travelled': { type: 'geojson', data: emptyFeatureCollection() },
+      'route-access': { type: 'geojson', data: emptyFeatureCollection() },
+      'route-remaining': { type: 'geojson', data: emptyFeatureCollection() },
     },
     layers: [
       {
@@ -80,6 +85,109 @@ function buildRasterStyle(tileUrl: string): maplibregl.StyleSpecification {
         source: 'campus-tiles',
         minzoom: 0,
         maxzoom: 22,
+      },
+      {
+        id: 'campus-boundary-line',
+        type: 'line',
+        source: 'campus-boundary',
+        paint: {
+          'line-color': '#8C1D40',
+          'line-width': 2.2,
+          'line-dasharray': [4, 3],
+          'line-opacity': 0.85,
+        },
+      },
+      {
+        id: 'building-footprints-fill',
+        type: 'fill',
+        source: 'building-footprints',
+        paint: {
+          'fill-color': ['case', ['boolean', ['get', 'selected'], false], '#D97706', '#8C1D40'],
+          'fill-opacity': ['case', ['boolean', ['get', 'selected'], false], 0.35, 0.14],
+        },
+      },
+      {
+        id: 'building-footprints-outline',
+        type: 'line',
+        source: 'building-footprints',
+        paint: {
+          'line-color': ['case', ['boolean', ['get', 'selected'], false], '#B45309', '#8C1D40'],
+          'line-width': ['case', ['boolean', ['get', 'selected'], false], 2.5, 1.3],
+        },
+      },
+      {
+        id: 'route-travelled-line',
+        type: 'line',
+        source: 'route-travelled',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#94A3B8',
+          'line-width': 5.5,
+          'line-opacity': 0.8,
+        },
+      },
+      {
+        id: 'route-access-line',
+        type: 'line',
+        source: 'route-access',
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        paint: {
+          'line-color': '#475569',
+          'line-width': 4,
+          'line-dasharray': [1.5, 1.5],
+        },
+      },
+      // White outer halo casing for both Walk & Drive routes (razor sharp in Light & Dark modes)
+      {
+        id: 'route-remaining-casing',
+        type: 'line',
+        source: 'route-remaining',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#FFFFFF',
+          'line-width': 11,
+          'line-opacity': 0.95,
+        },
+      },
+      // Soft continuous blue glow underlay so the walking route is 100% unmistakable on every GPU
+      {
+        id: 'route-walk-underlay',
+        type: 'line',
+        source: 'route-remaining',
+        filter: ['!=', ['get', 'legType'], 'DRIVE'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#93C5FD',
+          'line-width': 6.5,
+          'line-opacity': 0.6,
+        },
+      },
+      // Bold vibrant blue Google-Maps-style dashed/dotted walking path (butt cap avoids WebGL 0px dash collapse!)
+      {
+        id: 'route-walk-dots',
+        type: 'line',
+        source: 'route-remaining',
+        filter: ['!=', ['get', 'legType'], 'DRIVE'],
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        paint: {
+          'line-color': '#2563EB',
+          'line-width': 6.5,
+          'line-dasharray': [1.4, 1.2],
+          'line-opacity': 1,
+        },
+      },
+      // Solid RVCE Crimson line for Driving routes
+      {
+        id: 'route-drive-line',
+        type: 'line',
+        source: 'route-remaining',
+        filter: ['==', ['get', 'legType'], 'DRIVE'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#8C1D40',
+          'line-width': 6.5,
+          'line-opacity': 0.98,
+        },
       },
     ],
   };
@@ -255,6 +363,7 @@ export function CampusLeafletMap({
   const lastMovementAnchorRef = useRef<{ lat: number; lng: number } | null>(null);
   const lastGpsHeadingTimeRef = useRef<number>(0);
 
+  const [mapReady, setMapReady] = useState<boolean>(false);
   const [mapBearingDeg, setMapBearingDeg] = useState<number>(0);
   const [tileError, setTileError] = useState(false);
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
@@ -291,119 +400,6 @@ export function CampusLeafletMap({
     }
   };
 
-  // Helper to ensure all WebGL GeoJSON sources & layers exist on the current MapLibre style
-  const ensureOverlayLayers = (map: maplibregl.Map) => {
-    if (!map.getSource('campus-boundary')) {
-      map.addSource('campus-boundary', { type: 'geojson', data: emptyFeatureCollection() });
-      map.addLayer({
-        id: 'campus-boundary-line',
-        type: 'line',
-        source: 'campus-boundary',
-        paint: {
-          'line-color': '#8C1D40',
-          'line-width': 2.2,
-          'line-dasharray': [4, 3],
-          'line-opacity': 0.85,
-        },
-      });
-    }
-
-    if (!map.getSource('building-footprints')) {
-      map.addSource('building-footprints', { type: 'geojson', data: emptyFeatureCollection() });
-      map.addLayer({
-        id: 'building-footprints-fill',
-        type: 'fill',
-        source: 'building-footprints',
-        paint: {
-          'fill-color': ['case', ['boolean', ['get', 'selected'], false], '#D97706', '#8C1D40'],
-          'fill-opacity': ['case', ['boolean', ['get', 'selected'], false], 0.35, 0.14],
-        },
-      });
-      map.addLayer({
-        id: 'building-footprints-outline',
-        type: 'line',
-        source: 'building-footprints',
-        paint: {
-          'line-color': ['case', ['boolean', ['get', 'selected'], false], '#B45309', '#8C1D40'],
-          'line-width': ['case', ['boolean', ['get', 'selected'], false], 2.5, 1.3],
-        },
-      });
-    }
-
-    if (!map.getSource('route-travelled')) {
-      map.addSource('route-travelled', { type: 'geojson', data: emptyFeatureCollection() });
-      map.addLayer({
-        id: 'route-travelled-line',
-        type: 'line',
-        source: 'route-travelled',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#94A3B8',
-          'line-width': 5,
-          'line-opacity': 0.75,
-        },
-      });
-    }
-
-    if (!map.getSource('route-access')) {
-      map.addSource('route-access', { type: 'geojson', data: emptyFeatureCollection() });
-      map.addLayer({
-        id: 'route-access-line',
-        type: 'line',
-        source: 'route-access',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#64748B',
-          'line-width': 3.5,
-          'line-dasharray': [2, 2],
-        },
-      });
-    }
-
-    if (!map.getSource('route-remaining')) {
-      map.addSource('route-remaining', { type: 'geojson', data: emptyFeatureCollection() });
-      // White outer halo casing for both Walk & Drive routes (razor sharp in Light & Dark modes)
-      map.addLayer({
-        id: 'route-remaining-casing',
-        type: 'line',
-        source: 'route-remaining',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#FFFFFF',
-          'line-width': 10,
-          'line-opacity': 0.92,
-        },
-      });
-      // Bold Google-Maps-style Blue/Teal DOTTED line for Walking routes
-      map.addLayer({
-        id: 'route-walk-dots',
-        type: 'line',
-        source: 'route-remaining',
-        filter: ['!=', ['get', 'legType'], 'DRIVE'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#2563EB',
-          'line-width': 6.5,
-          'line-dasharray': [0.15, 1.85],
-          'line-opacity': 0.98,
-        },
-      });
-      // Solid RVCE Crimson line for Driving routes
-      map.addLayer({
-        id: 'route-drive-line',
-        type: 'line',
-        source: 'route-remaining',
-        filter: ['==', ['get', 'legType'], 'DRIVE'],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#8C1D40',
-          'line-width': 6,
-          'line-opacity': 0.96,
-        },
-      });
-    }
-  };
-
   // Initialize MapLibre GL JS 60fps WebGL Map ONCE
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -428,7 +424,7 @@ export function CampusLeafletMap({
 
     map.on('load', () => {
       styleLoadedRef.current = true;
-      ensureOverlayLayers(map);
+      setMapReady(true);
     });
 
     map.on('error', (ev) => {
@@ -715,7 +711,7 @@ export function CampusLeafletMap({
       map.easeTo({
         center: [liveNavCoord.lng, liveNavCoord.lat],
         zoom: Math.max(map.getZoom(), 18.2),
-        duration: 450,
+        duration: 200,
       });
     }
   }, [liveNavCoord, followUser]);
@@ -723,148 +719,132 @@ export function CampusLeafletMap({
   // Update GeoJSON Campus Perimeter & Building Footprints
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !mapReady) return;
 
-    const applyGeo = () => {
-      ensureOverlayLayers(map);
-      const boundaryFeatures: GeoJSON.Feature[] = [];
-      const bldgFeatures: GeoJSON.Feature[] = [];
+    const boundaryFeatures: GeoJSON.Feature[] = [];
+    const bldgFeatures: GeoJSON.Feature[] = [];
 
-      const buildingById = new Map<number, Building>();
-      for (const b of buildings) buildingById.set(b.building_id, b);
+    const buildingById = new Map<number, Building>();
+    for (const b of buildings) buildingById.set(b.building_id, b);
 
-      for (const item of geometries) {
-        if (!item.geometry) continue;
-        if (item.entity_type === 'CAMPUS_BOUNDARY') {
-          boundaryFeatures.push({
-            type: 'Feature',
-            properties: {},
-            geometry: item.geometry as unknown as GeoJSON.Geometry,
-          });
-        } else if (item.entity_type === 'BUILDING_FOOTPRINT') {
-          const matched = buildingById.get(item.mysql_id);
-          if (buildings.length > 0 && !matched) continue;
-          bldgFeatures.push({
-            type: 'Feature',
-            properties: {
-              building_id: item.mysql_id,
-              selected: item.mysql_id === selectedBuildingId,
-            },
-            geometry: item.geometry as unknown as GeoJSON.Geometry,
-          });
-        }
+    for (const item of geometries) {
+      if (!item.geometry) continue;
+      if (item.entity_type === 'CAMPUS_BOUNDARY') {
+        boundaryFeatures.push({
+          type: 'Feature',
+          properties: {},
+          geometry: item.geometry as unknown as GeoJSON.Geometry,
+        });
+      } else if (item.entity_type === 'BUILDING_FOOTPRINT') {
+        const matched = buildingById.get(item.mysql_id);
+        if (buildings.length > 0 && !matched) continue;
+        bldgFeatures.push({
+          type: 'Feature',
+          properties: {
+            building_id: item.mysql_id,
+            selected: item.mysql_id === selectedBuildingId,
+          },
+          geometry: item.geometry as unknown as GeoJSON.Geometry,
+        });
       }
+    }
 
-      const bSrc = map.getSource('campus-boundary') as maplibregl.GeoJSONSource | undefined;
-      bSrc?.setData({ type: 'FeatureCollection', features: boundaryFeatures });
+    const bSrc = map.getSource('campus-boundary') as maplibregl.GeoJSONSource | undefined;
+    bSrc?.setData({ type: 'FeatureCollection', features: boundaryFeatures });
 
-      const fSrc = map.getSource('building-footprints') as maplibregl.GeoJSONSource | undefined;
-      fSrc?.setData({ type: 'FeatureCollection', features: bldgFeatures });
-    };
-
-    if (styleLoadedRef.current) applyGeo();
-    else map.once('load', applyGeo);
-  }, [geometries, buildings, selectedBuildingId]);
+    const fSrc = map.getSource('building-footprints') as maplibregl.GeoJSONSource | undefined;
+    fSrc?.setData({ type: 'FeatureCollection', features: bldgFeatures });
+  }, [mapReady, geometries, buildings, selectedBuildingId]);
 
   // Update Route Polylines & Endpoint Pins (A / B)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !mapReady) return;
 
-    const applyRoutes = () => {
-      ensureOverlayLayers(map);
-      const travelledFeatures: GeoJSON.Feature[] = [];
-      const remainingFeatures: GeoJSON.Feature[] = [];
-      const accessFeatures: GeoJSON.Feature[] = [];
-      const boundsCoords: Array<[number, number]> = [];
+    const travelledFeatures: GeoJSON.Feature[] = [];
+    const remainingFeatures: GeoJSON.Feature[] = [];
+    const accessFeatures: GeoJSON.Feature[] = [];
+    const boundsCoords: Array<[number, number]> = [];
 
-      if (isNavigating && travelledCoordinates.length >= 2) {
-        travelledFeatures.push({
-          type: 'Feature',
-          properties: {},
-          geometry: {
-            type: 'LineString',
-            coordinates: travelledCoordinates.map(toLngLat),
-          },
-        });
-      }
-
-      const legsToDraw = isNavigating && remainingLegs.length > 0 ? remainingLegs : activeRoute?.legs ?? [];
-      for (const leg of legsToDraw) {
-        if (leg.coordinates.length < 2) continue;
-        const lngLats = leg.coordinates.map(toLngLat);
-        boundsCoords.push(...lngLats);
-        const feat: GeoJSON.Feature = {
-          type: 'Feature',
-          properties: { legType: leg.leg_type },
-          geometry: { type: 'LineString', coordinates: lngLats },
-        };
-        if (leg.leg_type === 'ACCESS_CONNECTOR') {
-          accessFeatures.push(feat);
-        } else {
-          remainingFeatures.push(feat);
-        }
-      }
-
-      (map.getSource('route-travelled') as maplibregl.GeoJSONSource | undefined)?.setData({
-        type: 'FeatureCollection',
-        features: travelledFeatures,
+    if (isNavigating && travelledCoordinates.length >= 2) {
+      travelledFeatures.push({
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'LineString',
+          coordinates: travelledCoordinates.map(toLngLat),
+        },
       });
-      (map.getSource('route-remaining') as maplibregl.GeoJSONSource | undefined)?.setData({
-        type: 'FeatureCollection',
-        features: remainingFeatures,
-      });
-      (map.getSource('route-access') as maplibregl.GeoJSONSource | undefined)?.setData({
-        type: 'FeatureCollection',
-        features: accessFeatures,
-      });
-
-      // Endpoint Markers (A / B)
-      endpointMarkersRef.current.forEach((m) => m.remove());
-      endpointMarkersRef.current = [];
-
-      if (originPoint && !isNavigating) {
-        const m = new maplibregl.Marker({ element: createEndpointElement('ORIGIN') })
-          .setLngLat([originPoint.lng, originPoint.lat])
-          .addTo(map);
-        endpointMarkersRef.current.push(m);
-        boundsCoords.push([originPoint.lng, originPoint.lat]);
-      }
-
-      if (destinationPoint) {
-        const m = new maplibregl.Marker({ element: createEndpointElement('DESTINATION') })
-          .setLngLat([destinationPoint.lng, destinationPoint.lat])
-          .addTo(map);
-        endpointMarkersRef.current.push(m);
-        boundsCoords.push([destinationPoint.lng, destinationPoint.lat]);
-      }
-
-      const routeKey = activeRoute
-        ? `${activeRoute.from.lat},${activeRoute.from.lng}-${activeRoute.to.lat},${activeRoute.to.lng}-${activeRoute.mode}`
-        : null;
-
-      if (activeRoute && !isNavigating && boundsCoords.length >= 2 && routeKey !== lastFittedRouteKeyRef.current) {
-        lastFittedRouteKeyRef.current = routeKey;
-        const bounds = new maplibregl.LngLatBounds(boundsCoords[0], boundsCoords[0]);
-        for (const c of boundsCoords) bounds.extend(c);
-        map.fitBounds(bounds, {
-          padding: { top: 140, bottom: 200, left: 40, right: 40 },
-          maxZoom: 18.2,
-          duration: 500,
-        });
-      }
-      if (!activeRoute) {
-        lastFittedRouteKeyRef.current = null;
-      }
-    };
-
-    if (styleLoadedRef.current || map.isStyleLoaded()) {
-      styleLoadedRef.current = true;
-      applyRoutes();
-    } else {
-      map.once('load', applyRoutes);
     }
-  }, [activeRoute, originPoint, destinationPoint, isNavigating, travelledCoordinates, remainingLegs]);
+
+    const legsToDraw = isNavigating && remainingLegs.length > 0 ? remainingLegs : activeRoute?.legs ?? [];
+    for (const leg of legsToDraw) {
+      if (leg.coordinates.length < 2) continue;
+      const lngLats = leg.coordinates.map(toLngLat);
+      boundsCoords.push(...lngLats);
+      const feat: GeoJSON.Feature = {
+        type: 'Feature',
+        properties: { legType: leg.leg_type },
+        geometry: { type: 'LineString', coordinates: lngLats },
+      };
+      if (leg.leg_type === 'ACCESS_CONNECTOR') {
+        accessFeatures.push(feat);
+      } else {
+        remainingFeatures.push(feat);
+      }
+    }
+
+    (map.getSource('route-travelled') as maplibregl.GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features: travelledFeatures,
+    });
+    (map.getSource('route-remaining') as maplibregl.GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features: remainingFeatures,
+    });
+    (map.getSource('route-access') as maplibregl.GeoJSONSource | undefined)?.setData({
+      type: 'FeatureCollection',
+      features: accessFeatures,
+    });
+
+    // Endpoint Markers (A / B)
+    endpointMarkersRef.current.forEach((m) => m.remove());
+    endpointMarkersRef.current = [];
+
+    if (originPoint && !isNavigating) {
+      const m = new maplibregl.Marker({ element: createEndpointElement('ORIGIN') })
+        .setLngLat([originPoint.lng, originPoint.lat])
+        .addTo(map);
+      endpointMarkersRef.current.push(m);
+      boundsCoords.push([originPoint.lng, originPoint.lat]);
+    }
+
+    if (destinationPoint) {
+      const m = new maplibregl.Marker({ element: createEndpointElement('DESTINATION') })
+        .setLngLat([destinationPoint.lng, destinationPoint.lat])
+        .addTo(map);
+      endpointMarkersRef.current.push(m);
+      boundsCoords.push([destinationPoint.lng, destinationPoint.lat]);
+    }
+
+    const routeKey = activeRoute
+      ? `${activeRoute.from.lat},${activeRoute.from.lng}-${activeRoute.to.lat},${activeRoute.to.lng}-${activeRoute.mode}`
+      : null;
+
+    if (activeRoute && !isNavigating && boundsCoords.length >= 2 && routeKey !== lastFittedRouteKeyRef.current) {
+      lastFittedRouteKeyRef.current = routeKey;
+      const bounds = new maplibregl.LngLatBounds(boundsCoords[0], boundsCoords[0]);
+      for (const c of boundsCoords) bounds.extend(c);
+      map.fitBounds(bounds, {
+        padding: { top: 140, bottom: 200, left: 40, right: 40 },
+        maxZoom: 18.2,
+        duration: 450,
+      });
+    }
+    if (!activeRoute) {
+      lastFittedRouteKeyRef.current = null;
+    }
+  }, [mapReady, activeRoute, originPoint, destinationPoint, isNavigating, travelledCoordinates, remainingLegs]);
 
   // Render Building & Outdoor Facility Markers (hidden during active navigation for clean Google Maps look)
   useEffect(() => {
