@@ -108,6 +108,7 @@ export interface CompiledRouteGeometry {
   totalDistanceM: number;
   destinationLat: number;
   destinationLng: number;
+  destinationEntrances: Array<[number, number]>;
 }
 
 export interface NavigationSnapshot {
@@ -356,6 +357,16 @@ export function compileRouteGeometry(route: CampusRouteResponse): CompiledRouteG
     seg.stepIndex = assigned;
   }
 
+  const destEntrances: Array<[number, number]> =
+    route.destination_entrances && route.destination_entrances.length > 0
+      ? route.destination_entrances
+      : [[route.to.lat, route.to.lng]];
+  // Always also include the final vertex of the compiled route polyline (chosen entrance doorway)
+  if (segments.length > 0) {
+    const lastSeg = segments[segments.length - 1];
+    destEntrances.push([lastSeg.endLat, lastSeg.endLng]);
+  }
+
   return {
     route,
     segments,
@@ -363,6 +374,7 @@ export function compileRouteGeometry(route: CampusRouteResponse): CompiledRouteG
     totalDistanceM,
     destinationLat: route.to.lat,
     destinationLng: route.to.lng,
+    destinationEntrances: destEntrances,
   };
 }
 
@@ -1126,16 +1138,22 @@ export function updateNavigationWithGpsFix(
     tracker.smoothedHeadingDeg = bestSeg.bearingDeg;
   }
 
-  // 9. Persistent Arrival Detection
-  const distToDestM = haversineM(
+  // 9. Multi-Entrance Persistent Arrival Detection (triggers at ANY valid red-dot entrance of destination!)
+  let distToDestM = haversineM(
     fix.latitude,
     fix.longitude,
     compiled.destinationLat,
     compiled.destinationLng
   );
+  for (const [elat, elng] of compiled.destinationEntrances) {
+    const dEntr = haversineM(fix.latitude, fix.longitude, elat, elng);
+    if (dEntr < distToDestM) {
+      distToDestM = dEntr;
+    }
+  }
   const remainingAlongRouteM = Math.max(0, compiled.totalDistanceM - tracker.establishedProgressM);
   const effectiveArrivalRadiusM = Math.min(
-    28,
+    26,
     Math.max(config.arrivalThresholdM, 0.7 * accuracyM)
   );
 
@@ -1143,7 +1161,9 @@ export function updateNavigationWithGpsFix(
     distToDestM <= effectiveArrivalRadiusM ||
     (remainingAlongRouteM <= 10 && distToDestM <= effectiveArrivalRadiusM + 8)
   ) {
-    tracker.consecutiveArrivalCount += 1;
+    // Immediate arrival confirmation when standing right at an entrance doorway (<= 11m with good GPS)
+    const arrivalInc = distToDestM <= 11 && accuracyM <= 18 ? 2 : 1;
+    tracker.consecutiveArrivalCount += arrivalInc;
     if (tracker.consecutiveArrivalCount >= config.arrivalPersistenceCount) {
       tracker.state = 'ARRIVED';
       tracker.establishedProgressM = compiled.totalDistanceM;

@@ -375,6 +375,7 @@ export interface CampusRouteResponse {
   mode: TravelMode;
   from: { label: string; lat: number; lng: number };
   to: { label: string; lat: number; lng: number };
+  destination_entrances?: Array<[number, number]>;
   total_distance_m: number;
   total_duration_seconds: number;
   uses_steps: boolean;
