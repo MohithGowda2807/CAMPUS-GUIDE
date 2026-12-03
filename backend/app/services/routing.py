@@ -84,6 +84,135 @@ class CampusRoutingGraph:
                     self.veh_adj.setdefault(e.v, []).append((e.u, e.length_m, e))
 
         self._extract_multi_entrances()
+        self._add_open_plaza_walk_edges()
+
+    def _add_open_plaza_walk_edges(self) -> None:
+        """
+        Synthesizes obstacle-free walkable open-space / courtyard / quadrangle edges across
+        open campus white-space between pathways (7m–48m), strictly verified against all 28
+        RVCE building footprint polygons so routes never cut through walls while allowing
+        natural pedestrian crossing of open plazas and quadrangles.
+        """
+        if not OSM_GEOMETRIES_PATH.exists():
+            return
+        try:
+            geom_data = json.loads(OSM_GEOMETRIES_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            return
+
+        ref_lat = 12.92355
+        ref_lng = 77.49985
+        cos_lat = math.cos(math.radians(ref_lat))
+
+        def to_xy(lat: float, lng: float) -> tuple[float, float]:
+            return ((lng - ref_lng) * 111320.0 * cos_lat, (lat - ref_lat) * 110540.0)
+
+        polys: list[tuple[list[tuple[float, float]], float, float, float, float]] = []
+        for b in geom_data.get("buildings", []):
+            fp = b.get("footprint")
+            if not isinstance(fp, dict) or fp.get("type") != "Polygon":
+                continue
+            ring = fp.get("coordinates", [[]])[0]
+            if len(ring) < 3:
+                continue
+            pts = [to_xy(c[1], c[0]) for c in ring]
+            xs = [p[0] for p in pts]
+            ys = [p[1] for p in pts]
+            polys.append((pts, min(xs) - 2.0, max(xs) + 2.0, min(ys) - 2.0, max(ys) + 2.0))
+
+        def ccw(ax: float, ay: float, bx: float, by: float, cx: float, cy: float) -> bool:
+            return (cy - ay) * (bx - ax) > (by - ay) * (cx - ax)
+
+        def segs_intersect(
+            ax: float, ay: float, bx: float, by: float, cx: float, cy: float, dx: float, dy: float
+        ) -> bool:
+            return (ccw(ax, ay, cx, cy, dx, dy) != ccw(bx, by, cx, cy, dx, dy)) and (
+                ccw(ax, ay, bx, by, cx, cy) != ccw(ax, ay, bx, by, dx, dy)
+            )
+
+        def point_in_poly(px: float, py: float, pts: list[tuple[float, float]]) -> bool:
+            inside = False
+            n = len(pts) - 1
+            j = n - 1
+            for i in range(n):
+                xi, yi = pts[i]
+                xj, yj = pts[j]
+                if ((yi > py) != (yj > py)) and (px < (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi):
+                    inside = not inside
+                j = i
+            return inside
+
+        def segment_clear(ax: float, ay: float, bx: float, by: float) -> bool:
+            smin_x, smax_x = (ax, bx) if ax < bx else (bx, ax)
+            smin_y, smax_y = (ay, by) if ay < by else (by, ay)
+            mx, my = (ax + bx) * 0.5, (ay + by) * 0.5
+            q1x, q1y = ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25
+            q3x, q3y = ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75
+            for pts, minx, maxx, miny, maxy in polys:
+                if smax_x < minx or smin_x > maxx or smax_y < miny or smin_y > maxy:
+                    continue
+                if point_in_poly(mx, my, pts) or point_in_poly(q1x, q1y, pts) or point_in_poly(q3x, q3y, pts):
+                    return False
+                for i in range(len(pts) - 1):
+                    if segs_intersect(ax, ay, bx, by, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]):
+                        return False
+            return True
+
+        existing: set[tuple[str, str]] = set()
+        for e in self.edges:
+            existing.add((e.u, e.v))
+            existing.add((e.v, e.u))
+
+        nodes_xy = {nid: to_xy(lat, lng) for nid, (lat, lng) in self.nodes.items()}
+        nids = list(nodes_xy.keys())
+        per_node: dict[str, int] = {}
+        next_edge_id = max((e.edge_id for e in self.edges), default=10000) + 1
+
+        for i, u in enumerate(nids):
+            ux, uy = nodes_xy[u]
+            cands: list[tuple[float, str, float, float]] = []
+            for j in range(i + 1, len(nids)):
+                v = nids[j]
+                if (u, v) in existing:
+                    continue
+                vx, vy = nodes_xy[v]
+                dx, dy = vx - ux, vy - uy
+                if abs(dx) > 48.0 or abs(dy) > 48.0:
+                    continue
+                d = math.hypot(dx, dy)
+                if 7.0 <= d <= 48.0:
+                    cands.append((d, v, vx, vy))
+            cands.sort(key=lambda x: x[0])
+            for d, v, vx, vy in cands[:5]:
+                if per_node.get(u, 0) >= 4 or per_node.get(v, 0) >= 4:
+                    continue
+                if segment_clear(ux, uy, vx, vy):
+                    u_lat, u_lng = self.nodes[u]
+                    v_lat, v_lng = self.nodes[v]
+                    plaza_edge = GraphEdge(
+                        edge_id=next_edge_id,
+                        u=u,
+                        v=v,
+                        u_lat=u_lat,
+                        u_lng=u_lng,
+                        v_lat=v_lat,
+                        v_lng=v_lng,
+                        highway="pedestrian",
+                        path_class="WALK_ONLY",
+                        name="Campus Open Courtyard",
+                        oneway="no",
+                        is_steps=False,
+                        length_m=round(d, 2),
+                    )
+                    next_edge_id += 1
+                    # Gentle 1.12x preference for paved footpaths; seamlessly cuts across open plazas when shorter
+                    w_cost = plaza_edge.length_m * 1.12
+                    self.walk_adj.setdefault(u, []).append((v, w_cost, plaza_edge))
+                    self.walk_adj.setdefault(v, []).append((u, w_cost, plaza_edge))
+                    existing.add((u, v))
+                    existing.add((v, u))
+                    per_node[u] = per_node.get(u, 0) + 1
+                    per_node[v] = per_node.get(v, 0) + 1
 
     def _extract_multi_entrances(self) -> None:
         """

@@ -130,6 +130,7 @@ export function CampusMapPage() {
   );
   const [liveNavCoord, setLiveNavCoord] = useState<{ lat: number; lng: number } | null>(null);
   const [followUser, setFollowUser] = useState<boolean>(true);
+  const [arrivedModalOpen, setArrivedModalOpen] = useState<boolean>(false);
 
   const geoWatchIdRef = useRef<number | null>(null);
   const isReroutingRef = useRef<boolean>(false);
@@ -159,6 +160,7 @@ export function CampusMapPage() {
     setLiveNavCoord(null);
     setFollowUser(true);
     setStepsExpanded(false);
+    setArrivedModalOpen(false);
     if (activeRouteRef.current) {
       setNavSnapshot({ ...loadRoutePreview(navTrackerRef.current, activeRouteRef.current, Date.now()) });
     } else {
@@ -457,35 +459,36 @@ export function CampusMapPage() {
             : snap.rawUserCoord || { lat: fix.latitude, lng: fix.longitude };
         setLiveNavCoord(displayCoord);
 
-        if (snap.state === 'ARRIVED' && geoWatchIdRef.current !== null) {
-          navigator.geolocation.clearWatch(geoWatchIdRef.current);
-          geoWatchIdRef.current = null;
+        if (snap.state === 'ARRIVED') {
+          if (geoWatchIdRef.current !== null) {
+            navigator.geolocation.clearWatch(geoWatchIdRef.current);
+            geoWatchIdRef.current = null;
+          }
+          setArrivedModalOpen(true);
+          try {
+            navigator.vibrate?.([120, 60, 180]);
+          } catch {
+            // Ignore vibrate unsupported
+          }
           return;
         }
 
-        // Fast, seamless off-route rerouting without interrupting active navigation
+        // Fast, seamless off-route rerouting without interrupting active navigation or firing duplicate requests
         if (snap.shouldTriggerReroute && destinationPointRef.current && !isReroutingRef.current) {
           isReroutingRef.current = true;
           setNavSnapshot({ ...beginReroutingState(navTrackerRef.current, Date.now()) });
           try {
             const dest = destinationPointRef.current;
-            const newOrigin: NavigationPoint = {
-              label: 'Your Live GPS Location',
-              lat: Number(fix.latitude.toFixed(6)),
-              lng: Number(fix.longitude.toFixed(6)),
-              source: 'GPS',
-            };
             const rerouted = await campusApi.getCampusRoute({
-              from_lat: newOrigin.lat,
-              from_lng: newOrigin.lng,
+              from_lat: Number(fix.latitude.toFixed(6)),
+              from_lng: Number(fix.longitude.toFixed(6)),
               to_lat: dest.lat,
               to_lng: dest.lng,
               mode: travelModeRef.current,
-              from_label: newOrigin.label,
+              from_label: 'Your Live GPS Location',
               to_label: dest.label,
             });
             setActiveRoute(rerouted);
-            setOriginPoint(newOrigin);
             const rebased = rebaseNavigationAfterReroute(
               navTrackerRef.current,
               rerouted,
@@ -509,7 +512,7 @@ export function CampusMapPage() {
           ),
         });
       },
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }
     );
   };
 
@@ -1639,6 +1642,80 @@ export function CampusMapPage() {
                   Pick a Destination (B) above or tap any building on the map.
                 </div>
               )}
+            </div>
+          )}
+
+          {/* ==================== ANIMATED ARRIVAL CELEBRATION POPUP ==================== */}
+          {arrivedModalOpen && destinationPoint && (
+            <div className="fixed inset-0 z-[1200] bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+              <div className="rvce-pop-in w-full max-w-sm bg-[var(--rvce-surface)] border border-[var(--rvce-border)] rounded-2xl shadow-2xl p-6 text-center space-y-4">
+                <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
+                  <span className="absolute inset-0 rounded-full bg-emerald-500/25 animate-ping" />
+                  <div className="relative w-16 h-16 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-lg">
+                    <Flag className="w-8 h-8" />
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                    Destination Reached
+                  </div>
+                  <h2 className="text-xl font-extrabold text-[var(--rvce-text)] mt-1">
+                    You Have Arrived!
+                  </h2>
+                  <p className="text-sm font-medium text-[var(--rvce-muted)] mt-1">
+                    {destinationPoint.label}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 bg-[var(--rvce-surface-subtle)] border border-[var(--rvce-border)] rounded-xl py-2.5 px-3">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-[var(--rvce-muted)]">
+                      Distance Walked
+                    </div>
+                    <div className="text-sm font-extrabold text-[var(--rvce-text)]">
+                      {navSnapshot.travelledDistanceM > 0
+                        ? formatDistance(navSnapshot.travelledDistanceM)
+                        : formatDistance(navSnapshot.totalRouteDistanceM)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-[var(--rvce-muted)]">
+                      Status
+                    </div>
+                    <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                      Arrived
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2 pt-1">
+                  {destinationPoint.source === 'BUILDING' &&
+                    destinationPoint.entityId &&
+                    hasRvceInternalAccess && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const bid = destinationPoint.entityId;
+                          stopLiveNavigation();
+                          closeDirections();
+                          navigate(`/buildings/${bid}`);
+                        }}
+                        className="w-full py-2.5 px-4 rounded-xl bg-[var(--rvce-primary)] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Layers className="w-4 h-4" />
+                        Open Indoor Floor Map
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopLiveNavigation();
+                      closeDirections();
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </main>

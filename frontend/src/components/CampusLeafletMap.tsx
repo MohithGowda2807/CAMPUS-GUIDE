@@ -362,6 +362,7 @@ export function CampusLeafletMap({
 
     if (!map.getSource('route-remaining')) {
       map.addSource('route-remaining', { type: 'geojson', data: emptyFeatureCollection() });
+      // White outer halo casing for both Walk & Drive routes (razor sharp in Light & Dark modes)
       map.addLayer({
         id: 'route-remaining-casing',
         type: 'line',
@@ -369,18 +370,34 @@ export function CampusLeafletMap({
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': '#FFFFFF',
-          'line-width': 9,
+          'line-width': 10,
           'line-opacity': 0.92,
         },
       });
+      // Bold Google-Maps-style Blue/Teal DOTTED line for Walking routes
       map.addLayer({
-        id: 'route-remaining-line',
+        id: 'route-walk-dots',
         type: 'line',
         source: 'route-remaining',
+        filter: ['!=', ['get', 'legType'], 'DRIVE'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': ['case', ['==', ['get', 'legType'], 'DRIVE'], '#8C1D40', '#0F766E'],
-          'line-width': 5.5,
+          'line-color': '#2563EB',
+          'line-width': 6.5,
+          'line-dasharray': [0.15, 1.85],
+          'line-opacity': 0.98,
+        },
+      });
+      // Solid RVCE Crimson line for Driving routes
+      map.addLayer({
+        id: 'route-drive-line',
+        type: 'line',
+        source: 'route-remaining',
+        filter: ['==', ['get', 'legType'], 'DRIVE'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#8C1D40',
+          'line-width': 6,
           'line-opacity': 0.96,
         },
       });
@@ -841,8 +858,12 @@ export function CampusLeafletMap({
       }
     };
 
-    if (styleLoadedRef.current) applyRoutes();
-    else map.once('load', applyRoutes);
+    if (styleLoadedRef.current || map.isStyleLoaded()) {
+      styleLoadedRef.current = true;
+      applyRoutes();
+    } else {
+      map.once('load', applyRoutes);
+    }
   }, [activeRoute, originPoint, destinationPoint, isNavigating, travelledCoordinates, remainingLegs]);
 
   // Render Building & Outdoor Facility Markers (hidden during active navigation for clean Google Maps look)
