@@ -14,6 +14,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import { PUBLIC_EVENT_MODE } from '../config/eventMode';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
@@ -28,7 +29,7 @@ interface HeaderProps {
   compact?: boolean;
 }
 
-const NAV_ITEMS = [
+const ALL_NAV_ITEMS = [
   { to: '/', label: 'Home', end: true, rvceOnly: false },
   { to: '/map', label: 'Campus Map', end: false, rvceOnly: false },
   { to: '/buildings', label: 'Indoor Floors', end: false, rvceOnly: true },
@@ -36,6 +37,9 @@ const NAV_ITEMS = [
   { to: '/directory', label: 'Faculty', end: false, rvceOnly: true },
   { to: '/facilities', label: 'Facilities', end: false, rvceOnly: false },
 ];
+const NAV_ITEMS = PUBLIC_EVENT_MODE
+  ? ALL_NAV_ITEMS.filter((item) => !item.rvceOnly)
+  : ALL_NAV_ITEMS;
 
 export function Header({ compact = false }: HeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -173,7 +177,8 @@ export function Header({ compact = false }: HeaderProps) {
               <span>{connState === 'ONLINE' ? 'Live' : 'Offline'}</span>
             </button>
 
-            <div className="hidden lg:flex items-center gap-2">
+            {!PUBLIC_EVENT_MODE && (
+              <div className="hidden lg:flex items-center gap-2">
               {user ? (
                 <>
                   <Link
@@ -239,10 +244,11 @@ export function Header({ compact = false }: HeaderProps) {
                   </Link>
                 </>
               )}
-            </div>
+              </div>
+            )}
 
             {/* Mobile Sign-In Quick Pill */}
-            {!user && !ssoUser && (
+            {!PUBLIC_EVENT_MODE && !user && !ssoUser && (
               <button
                 type="button"
                 onClick={() => setGoogleModalOpen(true)}
@@ -336,6 +342,7 @@ export function Header({ compact = false }: HeaderProps) {
               )}
             </NavLink>
           ))}
+          {!PUBLIC_EVENT_MODE && (
           <div className="pt-2 mt-2 border-t border-[#E2E8F0] flex flex-col gap-2">
             {user ? (
               <>
@@ -406,6 +413,7 @@ export function Header({ compact = false }: HeaderProps) {
               </>
             )}
           </div>
+          )}
         </div>
       )}
     </header>

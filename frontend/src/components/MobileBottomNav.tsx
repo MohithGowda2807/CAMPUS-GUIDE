@@ -2,23 +2,32 @@ import { NavLink } from 'react-router-dom';
 import {
   Compass,
   Home,
+  Landmark,
   Layers,
   MessageSquareText,
   Users,
 } from 'lucide-react';
+import { PUBLIC_EVENT_MODE } from '../config/eventMode';
 
 interface MobileBottomNavProps {
   onOpenSettings?: () => void;
 }
 
 export function MobileBottomNav(_props: MobileBottomNavProps) {
-  const navItems = [
-    { to: '/', label: 'Home', icon: Home, end: true },
-    { to: '/map', label: 'Map', icon: Compass, end: false },
-    { to: '/buildings', label: 'Indoors', icon: Layers, end: false },
-    { to: '/guide', label: 'Assistant', icon: MessageSquareText, end: false },
-    { to: '/directory', label: 'Faculty', icon: Users, end: false },
-  ];
+  const navItems = PUBLIC_EVENT_MODE
+    ? [
+        { to: '/', label: 'Home', icon: Home, end: true },
+        { to: '/map', label: 'Map', icon: Compass, end: false },
+        { to: '/guide', label: 'Assistant', icon: MessageSquareText, end: false },
+        { to: '/facilities', label: 'Facilities', icon: Landmark, end: false },
+      ]
+    : [
+        { to: '/', label: 'Home', icon: Home, end: true },
+        { to: '/map', label: 'Map', icon: Compass, end: false },
+        { to: '/buildings', label: 'Indoors', icon: Layers, end: false },
+        { to: '/guide', label: 'Assistant', icon: MessageSquareText, end: false },
+        { to: '/directory', label: 'Faculty', icon: Users, end: false },
+      ];
 
   return (
     <nav

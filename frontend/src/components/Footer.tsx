@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ExternalLink, MapPin, Shield } from 'lucide-react';
+import { PUBLIC_EVENT_MODE } from '../config/eventMode';
 
 export function Footer() {
   return (
@@ -46,16 +47,20 @@ export function Footer() {
                   Interactive Campus Map
                 </Link>
               </li>
-              <li>
-                <Link to="/buildings" className="hover:text-[#27447E] transition-colors">
-                  Building &amp; Floor Directory
-                </Link>
-              </li>
-              <li>
-                <Link to="/directory" className="hover:text-[#27447E] transition-colors">
-                  Departments &amp; Faculty
-                </Link>
-              </li>
+              {!PUBLIC_EVENT_MODE && (
+                <>
+                  <li>
+                    <Link to="/buildings" className="hover:text-[#27447E] transition-colors">
+                      Building &amp; Floor Directory
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to="/directory" className="hover:text-[#27447E] transition-colors">
+                      Departments &amp; Faculty
+                    </Link>
+                  </li>
+                </>
+              )}
               <li>
                 <Link to="/facilities" className="hover:text-[#27447E] transition-colors">
                   Campus Facilities
@@ -63,7 +68,7 @@ export function Footer() {
               </li>
               <li>
                 <Link to="/guide" className="hover:text-[#27447E] transition-colors">
-                  Campus Guide AI Assistant
+                  Campus Assistant
                 </Link>
               </li>
             </ul>
@@ -75,13 +80,15 @@ export function Footer() {
               Information &amp; Policy
             </h3>
             <ul className="space-y-2.5 text-xs text-[#64748B] leading-relaxed">
-              <li className="flex items-start gap-1.5">
-                <Shield className="w-3.5 h-3.5 text-[#27447E] shrink-0 mt-0.5" />
-                <span>
-                  Indoor floor plans and faculty directory are protected by @rvce.edu.in Google
-                  Single Sign-On.
-                </span>
-              </li>
+              {!PUBLIC_EVENT_MODE && (
+                <li className="flex items-start gap-1.5">
+                  <Shield className="w-3.5 h-3.5 text-[#27447E] shrink-0 mt-0.5" />
+                  <span>
+                    Indoor floor plans and faculty directory are protected by @rvce.edu.in Google
+                    Single Sign-On.
+                  </span>
+                </li>
+              )}
               <li>
                 <a
                   href="https://www.rvce.edu.in"

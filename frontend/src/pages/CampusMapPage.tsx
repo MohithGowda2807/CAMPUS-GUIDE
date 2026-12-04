@@ -25,6 +25,7 @@ import { CampusLeafletMap } from '../components/CampusLeafletMap';
 import { CampusPlaceSearchInput, type PlaceOption } from '../components/CampusPlaceSearchInput';
 import { Header } from '../components/Header';
 import { AvailabilityBadge, VerificationBadge } from '../components/StatusBadge';
+import { PUBLIC_EVENT_MODE } from '../config/eventMode';
 import { useAuth } from '../context/AuthContext';
 import { campusApi } from '../services/api';
 import {
@@ -301,9 +302,10 @@ export function CampusMapPage() {
       campusApi
         .search(trimmed)
         .then((res) => {
-          const filtered = hasRvceInternalAccess
-            ? res.results
-            : res.results.filter((r) => r.entity_type !== 'FACULTY' && r.entity_type !== 'ROOM');
+          const filtered =
+            !PUBLIC_EVENT_MODE && hasRvceInternalAccess
+              ? res.results
+              : res.results.filter((r) => r.entity_type !== 'FACULTY' && r.entity_type !== 'ROOM');
           setSearchResults(filtered);
         })
         .catch(() => setSearchResults([]))
@@ -1016,23 +1018,24 @@ export function CampusMapPage() {
                     <Navigation className="w-3.5 h-3.5" />
                     Directions
                   </button>
-                  {hasRvceInternalAccess ? (
-                    <Link
-                      to={`/buildings/${selectedBuildingDetail.building.building_id}`}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md border border-[#27447E] text-[#27447E] text-xs font-semibold hover:bg-[#EDF2FA]"
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      Indoor Floors
-                    </Link>
-                  ) : (
-                    <Link
-                      to="/buildings"
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md border border-[#CBD5E1] text-[#64748B] text-xs font-semibold hover:bg-[#F8FAFC]"
-                    >
-                      <Lock className="w-3.5 h-3.5" />
-                      RVCE Indoor
-                    </Link>
-                  )}
+                  {!PUBLIC_EVENT_MODE &&
+                    (hasRvceInternalAccess ? (
+                      <Link
+                        to={`/buildings/${selectedBuildingDetail.building.building_id}`}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md border border-[#27447E] text-[#27447E] text-xs font-semibold hover:bg-[#EDF2FA]"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        Indoor Floors
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/buildings"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-md border border-[#CBD5E1] text-[#64748B] text-xs font-semibold hover:bg-[#F8FAFC]"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        RVCE Indoor
+                      </Link>
+                    ))}
                 </div>
               </div>
             ) : (
@@ -1390,23 +1393,24 @@ export function CampusMapPage() {
                       <Navigation className="w-3.5 h-3.5" />
                       Directions
                     </button>
-                    {hasRvceInternalAccess ? (
-                      <Link
-                        to={`/buildings/${selectedBuildingDetail.building.building_id}`}
-                        className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[#27447E] text-[#27447E] text-xs font-bold"
-                      >
-                        <Layers className="w-3.5 h-3.5" />
-                        Indoor Floors
-                      </Link>
-                    ) : (
-                      <Link
-                        to="/buildings"
-                        className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[#CBD5E1] text-[#64748B] text-xs font-semibold"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        RVCE Indoor
-                      </Link>
-                    )}
+                    {!PUBLIC_EVENT_MODE &&
+                      (hasRvceInternalAccess ? (
+                        <Link
+                          to={`/buildings/${selectedBuildingDetail.building.building_id}`}
+                          className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[#27447E] text-[#27447E] text-xs font-bold"
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          Indoor Floors
+                        </Link>
+                      ) : (
+                        <Link
+                          to="/buildings"
+                          className="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-[#CBD5E1] text-[#64748B] text-xs font-semibold"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          RVCE Indoor
+                        </Link>
+                      ))}
                   </div>
                 </>
               ) : selectedFacility ? (
@@ -1687,7 +1691,8 @@ export function CampusMapPage() {
                   </div>
                 </div>
                 <div className="flex flex-col gap-2 pt-1">
-                  {destinationPoint.source === 'BUILDING' &&
+                  {!PUBLIC_EVENT_MODE &&
+                    destinationPoint.source === 'BUILDING' &&
                     destinationPoint.entityId &&
                     hasRvceInternalAccess && (
                       <button

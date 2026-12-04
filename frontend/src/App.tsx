@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { PUBLIC_EVENT_MODE } from './config/eventMode';
 import { AuthProvider } from './context/AuthContext';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ServerSettingsModal } from './components/ServerSettingsModal';
@@ -21,13 +22,25 @@ export default function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/map" element={<CampusMapPage />} />
-          <Route path="/buildings" element={<BuildingIndoorPage />} />
-          <Route path="/buildings/:buildingId" element={<BuildingIndoorPage />} />
           <Route path="/guide" element={<CampusGuidePage />} />
-          <Route path="/directory" element={<DirectoryPage />} />
           <Route path="/facilities" element={<FacilitiesPage />} />
-          <Route path="/login" element={<StaffLoginPage />} />
-          <Route path="/portal" element={<StaffPortalPage />} />
+          {!PUBLIC_EVENT_MODE ? (
+            <>
+              <Route path="/buildings" element={<BuildingIndoorPage />} />
+              <Route path="/buildings/:buildingId" element={<BuildingIndoorPage />} />
+              <Route path="/directory" element={<DirectoryPage />} />
+              <Route path="/login" element={<StaffLoginPage />} />
+              <Route path="/portal" element={<StaffPortalPage />} />
+            </>
+          ) : (
+            <>
+              <Route path="/buildings" element={<Navigate to="/map" replace />} />
+              <Route path="/buildings/:buildingId" element={<Navigate to="/map" replace />} />
+              <Route path="/directory" element={<Navigate to="/map" replace />} />
+              <Route path="/login" element={<Navigate to="/map" replace />} />
+              <Route path="/portal" element={<Navigate to="/map" replace />} />
+            </>
+          )}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
 

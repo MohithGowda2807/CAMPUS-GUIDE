@@ -16,48 +16,58 @@ import { CampusLeafletMap } from '../components/CampusLeafletMap';
 import { Footer } from '../components/Footer';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { Header } from '../components/Header';
+import { PUBLIC_EVENT_MODE } from '../config/eventMode';
 import { useAuth } from '../context/AuthContext';
 import { campusApi } from '../services/api';
 import type { Building, FacilityItem, MapConfigResponse } from '../types/campus';
 
-const QUICK_ACCESS_CARDS = [
+const ALL_QUICK_ACCESS_CARDS = [
   {
     title: 'Campus Map',
     description: 'Interactive outdoor map of RVCE buildings, entrances, and walkways.',
     to: '/map',
     icon: Compass,
+    internalOnly: false,
   },
   {
     title: 'Find a Department',
     description: 'Locate academic departments, offices, and associated laboratories.',
     to: '/directory?tab=departments',
     icon: GraduationCap,
+    internalOnly: true,
   },
   {
     title: 'Find a Faculty Member',
     description: 'View faculty designations, cabin locations, and verified availability.',
     to: '/directory?tab=faculty',
     icon: Users,
+    internalOnly: true,
   },
   {
     title: 'Campus Facilities',
     description: 'Browse library, cafeteria, reception gates, parking, and banking amenities.',
     to: '/facilities',
     icon: Landmark,
+    internalOnly: false,
   },
   {
     title: 'Indoor Navigation',
     description: 'Select any campus building tile to inspect its department floors, labs, and cabins.',
     to: '/buildings',
     icon: Building2,
+    internalOnly: true,
   },
   {
     title: 'Campus Assistant',
-    description: 'Ask about RVCE buildings, campus routes, metro access, facilities, and faculty cabins.',
+    description: 'Ask about RVCE buildings, campus routes, metro access, and facilities.',
     to: '/guide',
     icon: UserCheck,
+    internalOnly: false,
   },
 ];
+const QUICK_ACCESS_CARDS = PUBLIC_EVENT_MODE
+  ? ALL_QUICK_ACCESS_CARDS.filter((c) => !c.internalOnly)
+  : ALL_QUICK_ACCESS_CARDS;
 
 export function HomePage() {
   const { hasRvceInternalAccess, ssoUser } = useAuth();
@@ -114,13 +124,23 @@ export function HomePage() {
                     <Compass className="w-4 h-4" />
                     Explore Campus Map
                   </Link>
-                  <Link
-                    to="/buildings"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-white text-[#27447E] border border-[#27447E] text-sm font-semibold hover:bg-[#EDF2FA] transition-colors"
-                  >
-                    <Building2 className="w-4 h-4" />
-                    Indoor Floor Navigation
-                  </Link>
+                  {!PUBLIC_EVENT_MODE ? (
+                    <Link
+                      to="/buildings"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-white text-[#27447E] border border-[#27447E] text-sm font-semibold hover:bg-[#EDF2FA] transition-colors"
+                    >
+                      <Building2 className="w-4 h-4" />
+                      Indoor Floor Navigation
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/guide"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-white text-[#27447E] border border-[#27447E] text-sm font-semibold hover:bg-[#EDF2FA] transition-colors"
+                    >
+                      <UserCheck className="w-4 h-4" />
+                      Open Campus Assistant
+                    </Link>
+                  )}
                 </div>
               </div>
 
@@ -162,7 +182,7 @@ export function HomePage() {
                     </button>
                   </form>
 
-                  {!hasRvceInternalAccess && (
+                  {!PUBLIC_EVENT_MODE && !hasRvceInternalAccess && (
                     <div className="pt-3 border-t border-[#CBD5E1]/70 space-y-2">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-[#27447E]">
                         <Lock className="w-3.5 h-3.5" />

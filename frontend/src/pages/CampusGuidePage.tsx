@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Footer } from '../components/Footer';
 import { Header } from '../components/Header';
+import { PUBLIC_EVENT_MODE } from '../config/eventMode';
 import { useAuth } from '../context/AuthContext';
 import { ApiHttpError, campusApi } from '../services/api';
 
@@ -102,7 +103,9 @@ export function CampusGuidePage() {
     {
       id: 'welcome',
       role: 'assistant',
-      text: 'Welcome to the **RVCE Campus Assistant**! Ask me about RVCE buildings, walking routes, Pattanagere Metro & bus access, Central Library, hostels, Big Mingos, Health Centre, Kotak ATM, or (with `@rvce.edu.in` sign-in) faculty cabins and indoor floor plans.',
+      text: PUBLIC_EVENT_MODE
+        ? 'Welcome to the **RVCE Campus Assistant**! Ask me about RVCE buildings, walking routes, Pattanagere Metro & bus access, Central Library, hostels, Big Mingos, Health Centre, or Kotak ATM.'
+        : 'Welcome to the **RVCE Campus Assistant**! Ask me about RVCE buildings, walking routes, Pattanagere Metro & bus access, Central Library, hostels, Big Mingos, Health Centre, Kotak ATM, or (with `@rvce.edu.in` sign-in) faculty cabins and indoor floor plans.',
       suggestions: SAMPLE_QUESTIONS,
     },
   ]);
@@ -132,11 +135,12 @@ export function CampusGuidePage() {
         ...c,
         kind: (c.kind || c.card_type || 'BUILDING') as RagCard['kind'],
       }));
-      const filteredCards = hasRvceInternalAccess
+      const allowInternal = !PUBLIC_EVENT_MODE && hasRvceInternalAccess;
+      const filteredCards = allowInternal
         ? rawCards
         : rawCards.filter((c) => c.kind !== 'FACULTY' && c.kind !== 'ROOM');
       const restrictedHit =
-        !hasRvceInternalAccess &&
+        !allowInternal &&
         rawCards.length > 0 &&
         filteredCards.length === 0 &&
         (res.intent === 'FACULTY_LOOKUP' || res.intent === 'ROOM_LOOKUP');
@@ -145,7 +149,9 @@ export function CampusGuidePage() {
         id: `a-${Date.now()}`,
         role: 'assistant',
         text: restrictedHit
-          ? 'Faculty cabin numbers and indoor floor plans are restricted to verified **`@rvce.edu.in`** Google accounts. Sign in with your `@rvce.edu.in` Google account to unlock those details, or ask about outdoor campus routes, buildings, and facilities!'
+          ? PUBLIC_EVENT_MODE
+            ? 'Faculty cabin details and indoor floor plans are temporarily disabled during the public campus event. You can ask me about outdoor buildings, walking routes, Pattanagere Metro, Big Mingos, or campus facilities!'
+            : 'Faculty cabin numbers and indoor floor plans are restricted to verified **`@rvce.edu.in`** Google accounts. Sign in with your `@rvce.edu.in` Google account to unlock those details, or ask about outdoor campus routes, buildings, and facilities!'
           : res.answer,
         intent: res.intent,
         confidence: res.confidence,
@@ -318,7 +324,7 @@ export function CampusGuidePage() {
                               Navigate on Map
                             </button>
                           )}
-                          {c.building_id && hasRvceInternalAccess && (
+                          {!PUBLIC_EVENT_MODE && c.building_id && hasRvceInternalAccess && (
                             <button
                               type="button"
                               onClick={() =>
